@@ -59,6 +59,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
   - Vytvořen [AGENTS.md](file:///Users/janhes/Documents/UHK/Navazující/MOIS/Trasy/AGENTS.md) s pravidly pro AI asistenty: zákaz pushování bez explicitního povelu, pravidlo SSOT v README.md, kontrola před commitem.
   - Vytvořen pre-commit hook v `.githooks/pre-commit` nastavený jako výchozí pro repozitář (`core.hooksPath`).
   - Založena základní struktura [README.md](file:///Users/janhes/Documents/UHK/Navazující/MOIS/Trasy/README.md) jako SSOT včetně sekcí Zadání, Technická dokumentace, Rozhodnutí a Postup.
+  - Přidán základní [.gitignore](file:///Users/janhes/Documents/UHK/Navazující/MOIS/Trasy/.gitignore).
 
 ---
 

@@ -1,0 +1,24 @@
+# macOS
+.DS_Store
+
+# Editory & IDE
+.vscode/
+.idea/
+*.swp
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Node.js
+node_modules/
+npm-debug.log*
+
+# Build & Dist
+dist/
+build/
+*.egg-info/
