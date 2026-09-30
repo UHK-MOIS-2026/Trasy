@@ -1,0 +1,46 @@
+#!/bin/sh
+# Git pre-commit hook: Vynucení aktualizace README.md jako jediného zdroje pravdy (SSOT)
+
+# Kontrola možnosti přeskočení kontroly
+if [ "$SKIP_DOCS_CHECK" = "1" ]; then
+    echo "ℹ️  Ověření README.md přeskočeno proměnnou SKIP_DOCS_CHECK=1."
+    exit 0
+fi
+
+# Získání seznamu souborů připravených k commitu
+STAGED_FILES=$(git diff --cached --name-only)
+
+# Pokud není nic ve stage, necháme git pracovat standardně
+if [ -z "$STAGED_FILES" ]; then
+    exit 0
+fi
+
+# Kontrola, zda je README.md součástí commitu
+if echo "$STAGED_FILES" | grep -qx "README.md"; then
+    echo "✅ [Pre-Commit Hook] README.md je součástí commitu. Dokumentace je aktualizována."
+    exit 0
+fi
+
+# Pokud README.md chybí, vypíšeme výstrahu a zablokujeme commit
+echo ""
+echo "========================================================================"
+echo "❌ [CHYBA] Kontrola dokumentace před commitem selhala!"
+echo "------------------------------------------------------------------------"
+echo "README.md je jediný zdroj pravdy (SSOT) pro tento projekt."
+echo "Podle pravidel definovaných v AGENTS.md musí každý commit reflektovat"
+echo "aktuální stav v README.md (technická dokumentace, rozhodnutí, postup)."
+echo ""
+echo "Připravené soubory k commitu bez README.md:"
+echo "$STAGED_FILES" | sed 's/^/  - /'
+echo ""
+echo "Postup pro nápravu:"
+echo "  1. Otevři README.md a doplň záznam o postupu, rozhodnutích či změnách."
+echo "  2. Přidej jej do stage: git add README.md"
+echo "  3. Znovu spusť git commit."
+echo ""
+echo "V odůvodněných případech (hotfix překlepů apod.) lze kontrolu přeskočit:"
+echo "  SKIP_DOCS_CHECK=1 git commit -m \"...\""
+echo "========================================================================"
+echo ""
+
+exit 1
