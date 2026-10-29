@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Trasy.Api.Infrastructure.Persistence;
 using Trasy.Api.Shared;
 
@@ -17,13 +18,40 @@ public static class IdentityModule
         // ASP.NET Core Identity with its built-in bearer tokens (see README ADR-009).
         services.AddIdentityApiEndpoints<AppUser>()
             .AddEntityFrameworkStores<AppDbContext>();
+
+        // Browser clients log in with ?useCookies=true (ADR-018). HttpOnly + SameSite=Lax are the Identity defaults.
+        services.ConfigureApplicationCookie(o =>
+        {
+            o.Cookie.Name = "trasy.auth";
+            // An API must answer 401/403, not redirect to a login page.
+            o.Events.OnRedirectToLogin = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            };
+            o.Events.OnRedirectToAccessDenied = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            };
+        });
         return services;
     }
 
     public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder app)
     {
         // POST /api/auth/register, /api/auth/login (returns accessToken + refreshToken), /api/auth/refresh, ...
-        app.MapGroup("/api/auth").WithTags("Auth").MapIdentityApi<AppUser>();
+        var auth = app.MapGroup("/api/auth").WithTags("Auth");
+        auth.MapIdentityApi<AppUser>();
+
+        // Identity API has no logout. Requiring a JSON body ({}) forces a CORS preflight, so other sites can't trigger it.
+        auth.MapPost("/logout", async (SignInManager<AppUser> signInManager, [FromBody] object empty) =>
+            {
+                await signInManager.SignOutAsync();
+                return TypedResults.NoContent();
+            })
+            .RequireAuthorization()
+            .WithSummary("Log out (clears the auth cookie). Send an empty JSON object {} as body.");
 
         var users = app.MapGroup("/api/users").WithTags("Users").RequireAuthorization();
 

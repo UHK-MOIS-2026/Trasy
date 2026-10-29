@@ -30,7 +30,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("ConnectionStrings:Default", _db.GetConnectionString());
         builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
         builder.UseSetting("Database:SeedDemoData", "true");
+        builder.UseSetting("Swagger:Enabled", "true");
+        builder.UseSetting("Cors:AllowAnyLocalhost", "true");
+        builder.UseSetting("Cors:AllowedOrigins:0", AllowedTestOrigin);
     }
+
+    public const string AllowedTestOrigin = "https://trasy.example";
 
     public async Task<HttpClient> CreateAuthenticatedClientAsync(string email, string password = DemoDataSeeder.DemoPassword)
     {

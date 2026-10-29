@@ -32,3 +32,6 @@ TestResults/
 
 # Downloaded OSM extracts
 data/
+
+# Local secrets for docker compose
+.env

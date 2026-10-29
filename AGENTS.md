@@ -7,7 +7,8 @@ Tento dokument definuje základní pravidla, zásady fungování a pracovní pos
 ## 1. Role a účel agenta
 - **Role**: Technický partner, vývojář a architekt projektu.
 - **Zodpovědnost**: Návrh, implementace, refaktoring, testování a důsledná údržba projektové a technické dokumentace.
-- *(Tato sekce bude průběžně doplňována o konkrétní technologie, doménová specifika a nástroje dle vývoje projektu).*
+- **Stack**: ASP.NET Core 9 + EF Core + PostgreSQL/PostGIS (backend, `src/Trasy.Api`), Blazor WebAssembly + Leaflet (frontend, `src/Trasy.Web`), Docker Compose (`compose.yaml`). Detaily v [README.md](README.md).
+- **Uživatelé mají různou úroveň zkušeností** (FE tým má málo programátorských zkušeností). Vysvětluj srozumitelně, dělej malé ověřené kroky a před nevratnými akcemi se ptej.
 
 ---
 
@@ -56,6 +57,17 @@ Před spuštěním každého `git commit` je agent **povinen**:
 - Commit messages používají formát [Conventional Commits](https://www.conventionalcommits.org/) – např. `feat: add community route search`, `fix: validate rating range`, `docs: update README decision log`.
 - Předmět commitu je v rozkazovacím způsobu, max. ~72 znaků, bez tečky na konci; tělo (volitelné) vysvětluje *proč*.
 - Pravidlo se týká pouze gitu – obsah `README.md` a komunikace s uživatelem se řídí sekcí 4 (Jazyk komunikace a dokumentace).
+
+---
+
+### 🖥️ 6. Práce na frontendu (agenti FE týmu)
+- **Nejdřív si přečti [README.md sekci 6](README.md#6-pro-frontend-tým-rychlý-start)** – postup spuštění, přihlášení, mapa, chyby, řešení problémů.
+- **API kontrakt = [docs/openapi.json](docs/openapi.json).** Tvary requestů/odpovědí ber odtud, nevymýšlej je. Nehledej je v kódu backendu.
+- **Spuštění backendu** (neinteraktivně): `docker compose up -d --build --wait` v kořeni repozitáře (Windows alternativně `powershell -ExecutionPolicy Bypass -File .\start-backend.ps1`). Nespouštěj `start-backend.cmd` – čeká na stisk klávesy. Ověření: `GET http://localhost:5073/health` vrací `Healthy`.
+- **Kód frontendu patří do `src/Trasy.Web`.** **Neupravuj** `src/Trasy.Api`, `tests/`, `tools/`, `compose.yaml`, `docs/openapi.json` ani migrace. Chybí-li v API endpoint nebo pole, **zastav se a řekni uživateli**, ať kontaktuje backend (Martin Rohr) – neobcházej to ve FE.
+- **Přihlášení výhradně cookie**: `POST /api/auth/login?useCookies=true` + `CookieHandler` (README 6.4). Nikdy neukládej tokeny ani hesla do `localStorage`/`sessionStorage`.
+- Atribuce „© OpenStreetMap contributors“ musí být na mapě vždy vidět.
+- Před commitem: přidej řádek do Changelogu v README (sekce 4), `git add README.md`, commit zpráva **anglicky** (Conventional Commits, např. `feat(web): add route planning page`).
 
 ---
 

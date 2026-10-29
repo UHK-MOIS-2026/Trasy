@@ -3,6 +3,8 @@
 > **Jediný zdroj pravdy (Single Source of Truth - SSOT)**  
 > Tento dokument představuje kompletní technickou dokumentaci, zadání a historii rozhodnutí projektu Trasy. Veškeré změny v kódu, architektuře nebo postupu musí být reflektovány v tomto souboru před každým commitem.
 
+> **🖥️ Frontend tým:** začněte v [sekci 6 – Pro frontend tým](#6-pro-frontend-tým-rychlý-start). Backend spustíte dvojklikem na `start-backend.cmd` (Windows) nebo `./start-backend.sh` (macOS/Linux).
+
 ---
 
 ## 1. Zadání projektu
@@ -49,7 +51,10 @@ src/Trasy.Api/
     │   └── Osm/                       # OsmPoiMapper (tagy → kategorie), OsmPoiExtractor, OsmPoiImporter
     ├── Community/                     # SavedRoute, Rating, Favorite, RouteService, CommunityService
     └── RoutePlanning/                 # IRouteGenerator (+ OpenRouteService…, SyntheticLoop…), RouteRanker
+src/Trasy.Api/Dockerfile               # image API (build kontext = kořen repozitáře)
 tools/Trasy.OsmImport/                 # konzolový import POI z OSM extraktu (.pbf) do DB
+docs/openapi.json                      # API kontrakt pro frontend (generovaný, hlídaný testem)
+compose.yaml                           # db (PostGIS) + api; start-backend.cmd/.ps1/.sh, stop-backend.cmd/.sh
 tests/Trasy.Tests/
 ├── Unit/                              # Geo, generátory, ranking, mapování OSM tagů, ORS klient
 └── Integration/                       # celé API a OSM import proti PostGIS v Testcontainers
@@ -86,16 +91,16 @@ Chyby externích služeb: nedostupný start (ORS kód 2010) → `400`; rate limi
 | Backend | ASP.NET Core 9 (Minimal APIs), C# 13 | ✅ |
 | ORM | Entity Framework Core 9 + Npgsql, NetTopologySuite, snake_case konvence | ✅ |
 | Databáze | PostgreSQL 17 + PostGIS 3.5 (image `postgis/postgis:17-3.5`) | ✅ |
-| Auth | ASP.NET Core Identity – `MapIdentityApi` (bearer tokeny) | ✅ |
-| API dokumentace | Swagger / Swashbuckle (`/swagger`, jen Development) | ✅ |
+| Auth | ASP.NET Core Identity – `MapIdentityApi`; prohlížeč: HttpOnly cookie, ostatní klienti: bearer token | ✅ |
+| API dokumentace | Swagger / Swashbuckle (`/swagger`, Development nebo `Swagger:Enabled`), [docs/openapi.json](docs/openapi.json) | ✅ |
 | Testy | xUnit, `WebApplicationFactory`, Testcontainers (PostGIS) | ✅ |
-| Dev DB | Docker Compose – pouze služba `db` | ✅ |
+| Lokální prostředí | Docker Compose – `db` + `api`, startovací skripty | ✅ |
 | Routing | openrouteservice (veřejné API, klíč) | ✅ (bez klíče fallback `SyntheticLoopRouteGenerator`) |
 | POI | OSM extrakt ČR (Geofabrik) → vlastní importér (OsmSharp) → PostGIS | ✅ |
 | Geocoding | Nominatim za `IGeocodingProvider` | ⏳ |
 | Frontend | Blazor WebAssembly + **Leaflet** (OSM rastrové dlaždice) | ⏳ (jiný člen týmu) |
 | AI | LLM s tool calling + MCP server (C# MCP SDK) | ⏳ |
-| Kontejnerizace API | Docker / Docker Compose | ⏳ (připraveno, viz 5.5) |
+| Kontejnerizace API | Docker / Docker Compose (`src/Trasy.Api/Dockerfile`, služba `api`) | ✅ (produkční nasazení ⏳) |
 
 - **Verzování**: Git (s pre-commit hookem pro kontrolu dokumentace), git záznamy anglicky (ADR-004)
 - **AI Agent pravidla**: [AGENTS.md](AGENTS.md)
@@ -117,7 +122,9 @@ Všechny prostorové sloupce jsou `geography(…, 4326)` → vzdálenosti v metr
 ### 2.4 REST API
 | Metoda a cesta | Auth | Popis |
 |---|---|---|
-| `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh` | – | Identity API; login vrací `accessToken` + `refreshToken` |
+| `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh` | – | Identity API; `login?useCookies=true` nastaví cookie `trasy.auth` (prohlížeč), bez parametru vrací `accessToken` + `refreshToken` |
+| `POST /api/auth/logout` | ✔ | odhlášení (smaže cookie); tělo `{}` |
+| `GET /api/auth/manage/info` | ✔ | e-mail a stav potvrzení (Identity API) |
 | `GET` / `PUT /api/users/me` | ✔ | profil, změna `displayName` |
 | `POST /api/planning/generate` | – | `{ start: {lat, lon}, activityType, distanceKm, preferences[], alternatives }` → seřazení kandidáti s GeoJSON a POI |
 | `POST /api/routes` | ✔ | uložení trasy (typicky vybraného kandidáta) |
@@ -128,7 +135,11 @@ Všechny prostorové sloupce jsou `geography(…, 4326)` → vzdálenosti v metr
 | `PUT` / `DELETE /api/routes/{id}/rating` | ✔ | hodnocení 1–5 |
 | `PUT` / `DELETE /api/routes/{id}/favorite` | ✔ | oblíbené |
 | `GET /api/favorites` | ✔ | moje oblíbené |
-| `GET /health` | – | health check včetně DB (pro budoucí Docker healthcheck) |
+| `GET /health` | – | health check včetně DB (používá Docker healthcheck) |
+
+Úplný a závazný popis všech requestů a odpovědí: [docs/openapi.json](docs/openapi.json) (OpenAPI 3). Po změně API se přegeneruje příkazem `UPDATE_OPENAPI=1 dotnet test --filter OpenApiDocument`; test `OpenApiDocument_IsUpToDate` jinak selže.
+
+**CORS**: v Development je povolen libovolný `http(s)://localhost:<port>` (`Cors:AllowAnyLocalhost`), jinak jen origins z `Cors:AllowedOrigins`; vždy s `AllowCredentials` kvůli cookie.
 
 ---
 
@@ -146,7 +157,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 | **ADR-006** | 2026-10-29 | Modulární monolit jako **jeden projekt** se složkami `Modules/*` a aplikačními službami nezávislými na HTTP | Projekt na modul je pro školní rozsah zbytečná režie; služby bez HTTP závislostí půjde volat z MCP tools. | Rozdělení do projektů lze udělat později bez změny logiky. |
 | **ADR-007** | 2026-10-29 | Dev databáze přes Docker Compose (jen služba `db`, host port **5433**); API běží na hostu; migrace + seed při startu řízené konfigurací | Nativní PostGIS na Windows je pracný, tým bude Docker používat. Port 5433 předchází kolizím s lokálním PostgreSQL. Připojení přes `ConnectionStrings__Default`. | Pozdější kontejnerizace API = přidat službu `api` do `compose.yaml` (viz 5.5) bez změn kódu. |
 | **ADR-008** | 2026-10-29 | Všechny prostorové sloupce jako `geography(…, 4326)` (i geometrie trasy, v návrhu `geometry`) + GiST indexy | `ST_DWithin` / `ST_Distance` přímo v metrech (POI do 500 m, trasy do X km) bez transformací souřadnic. | Mírně pomalejší než `geometry`, pro rozsah projektu zanedbatelné. |
-| **ADR-009** | 2026-10-29 | Autentizace přes ASP.NET Core Identity `MapIdentityApi` (vestavěné bearer tokeny místo vlastního JWT) | Hotová registrace/login/refresh bez vlastní kryptografie; návrh počítal s JWT. | Tokeny jsou neprůhledné (Data Protection). Bude-li FE/MCP potřebovat standardní JWT, vymění se jen modul Identity. |
+| **ADR-009** | 2026-10-29 | Autentizace přes ASP.NET Core Identity `MapIdentityApi` (vestavěné bearer tokeny místo vlastního JWT) | Hotová registrace/login/refresh bez vlastní kryptografie; návrh počítal s JWT. | Tokeny jsou neprůhledné (Data Protection). Bude-li MCP potřebovat standardní JWT, vymění se jen modul Identity. Prohlížeč používá cookie (ADR-018). |
 | **ADR-010** | 2026-10-29 | Generování tras za `IRouteGenerator`, pro demo offline `SyntheticLoopRouteGenerator`; POI za `IPoiProvider` z tabulky `pois` | Demo bez API klíčů a závislosti na externích službách; ranking, POI dotazy i ukládání fungují jako s reálnými daty. | Doplněno ORS (ADR-016) a import POI z OSM (ADR-015, nahrazuje plán s Overpass). |
 | **ADR-011** | 2026-10-29 | Skóre kandidáta = 40 % shoda délky + 60 % POI (preferované kategorie) | Jednoduché, vysvětlitelné, testovatelné (`RouteRanker`). | Váhy lze ladit; později lze přidat převýšení, hodnocení, počasí. |
 | **ADR-012** | 2026-10-29 | snake_case názvy tabulek/sloupců (`EFCore.NamingConventions`) | Idiomatické pro PostgreSQL, pohodlné ruční SQL dotazy. | Identity tabulky se jmenují `asp_net_users` apod. |
@@ -155,6 +166,10 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 | **ADR-015** | 2026-10-29 | Data postavená na OSM: do PostGIS se importují jen **vyfiltrovaná POI celé ČR** vlastním .NET importérem (OsmSharp); ne celé OSM, ne Overpass za běhu | Plný import ČR (osm2pgsql) by měl odhadem 10–20 GB a desítky minut a aplikace by většinu dat nevyužila; routing čte surový extrakt sám. Overpass za běhu je pomalý a omezený. Vlastní importér nepotřebuje nativní nástroje ani Docker a mapování tagů je testovatelné. | Import ČR trvá jednotky minut a málo paměti (viz changelog). Relace (multipolygony) zatím přeskočeny. Licence ODbL: atribuce v UI povinná. |
 | **ADR-016** | 2026-10-29 | Routing přes **veřejné openrouteservice API** (`round_trip`) za `IRouteGenerator`; bez API klíče automaticky offline generátor | Reálné trasy po cestách hned, bez vlastní infrastruktury. Free tier (~2 000 req/den, 40/min) na školní projekt stačí (1 request na alternativu). | Klíč jen v user-secrets / env. Později self-hosted GraphHopper/ORS nad stejným extraktem v Dockeru = jen nová implementace / jiná `BaseUrl`. |
 | **ADR-017** | 2026-10-29 | Odpovědi s POI omezeny na 50 nejbližších + `poiCount` | S daty celé ČR mají městské trasy stovky POI; odpověď by zbytečně rostla. | `route_pois` dál ukládá všechna POI do 500 m; ranking počítá se všemi. |
+| **ADR-018** | 2026-10-29 | Frontend se přihlašuje **HttpOnly cookie** (`login?useCookies=true`), ne bearer tokenem v prohlížeči | Token v `localStorage` ukradne každá XSS chyba; HttpOnly cookie JavaScript nepřečte. Náklad je malý: CORS s credentials + jeden `DelegatingHandler` ve FE (vzor Microsoftu). CSRF: cookie `SameSite=Lax` + JSON API vyžadující CORS preflight; logout vyžaduje JSON tělo. | Bearer tokeny zůstávají pro testy, `.http`, budoucí MCP. Klíče Data Protection perzistovány (`DataProtection:KeysPath`, volume `trasy-keys`), restart kontejneru neodhlásí uživatele. |
+| **ADR-019** | 2026-10-29 | API kontejnerizováno hned (`Dockerfile` + služba `api` v `compose.yaml`) + startovací skripty s kontrolou prerekvizit | FE tým má minimum programátorských zkušeností a pracuje přes AI agenty – jeden příkaz / dvojklik je nejspolehlivější. Healthcheck přes bash `/dev/tcp` (runtime image nemá curl) umožňuje `docker compose up --wait`. | Compose běží v Development (Swagger, demo data, CORS localhost) – **není** produkční konfigurace. Backend vývojáři dál `docker compose up -d db` + `dotnet run`. |
+| **ADR-020** | 2026-10-29 | API kontrakt jako soubor `docs/openapi.json` hlídaný testem | Agenti FE pracují mnohem lépe s přesným kontraktem v repozitáři než s běžícím Swaggerem nebo odhadem. Test zabrání tichému rozjetí kontraktu a kódu. | Při změně API nutné přegenerovat (příkaz v sekci 2.4). |
+| **ADR-021** | 2026-10-29 | Bezpečnostní hardening **odložen** do přípravy nasazení | Pro lokální vývoj a demo nepotřebné; nic z toho neblokuje FE. Odložení nezvyšuje pracnost – jde o konfiguraci, ne o změnu architektury. | Před nasazením: HTTPS/HSTS (nebo TLS na reverse proxy), rate limiting `/api/auth/*`, politika hesel (délka ≥ 10), produkční konfigurace compose (ne Development, tajná hesla), případně potvrzení e-mailu a obecné odpovědi proti zjišťování existence účtů. |
 
 ---
 
@@ -165,17 +180,25 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 - [x] **Milník 1**: Definice přesného zadání a specifikace technologií (první konzultace).
 - [x] **Milník 2**: Návrh datových struktur a základního API/jádra pro trasy – *backend demo* (DB model, migrace, seed, komunitní API, generování se stubem).
 - [ ] **Milník 3**: Implementace algoritmů a optimalizačních metod – ✅ reálný routing (openrouteservice), ✅ POI z OSM (celá ČR), ⏳ geocoding, ⏳ ladění rankingu.
-- [ ] **Milník 4**: Frontend (Blazor + Leaflet), AI/MCP, Docker pro celou aplikaci, CI.
+- [ ] **Milník 4**: Frontend (Blazor + Leaflet), AI/MCP, ✅ Docker pro backend, ⏳ CI.
 - [ ] **Milník 5**: Testování, vizualizace a vyhodnocení.
 
 ### Další kroky (backend / DB)
 1. `IGeocodingProvider` + Nominatim, endpoint `GET /api/places/search?q=` (vyhledání „Adršpach“).
 2. **Ladění rankingu nad reálnými daty** – s POI celé ČR mají kandidáti skóre 96–99 (POI složka se saturuje už od 3 preferovaných POI), ranking je tak prakticky nerozlišuje. Návrh: hustota POI na km, rozmanitost kategorií, váhy kategorií, převýšení z ORS. Případně relace (multipolygony) v importu.
-3. Domluvit s FE: CORS, formát tokenu (ADR-009), sdílené DTO, atribuce OSM v Leafletu.
-4. MCP server nad stávajícími službami (`GenerateRoutes`, `SaveRoute`, `SearchCommunityRoutes`, `RateRoute`, `AddFavorite`…).
-5. S Docker vlastníkem: služba `api` v `compose.yaml` + Dockerfile, volitelně self-hosted GraphHopper/ORS nad extraktem ČR, job na pravidelný re-import POI, GitHub Actions (build + testy).
+3. MCP server nad stávajícími službami (`GenerateRoutes`, `SaveRoute`, `SearchCommunityRoutes`, `RateRoute`, `AddFavorite`…).
+4. GitHub Actions (build + testy), volitelně self-hosted GraphHopper/ORS nad extraktem ČR a pravidelný re-import POI.
+5. Před nasazením bezpečnostní hardening (ADR-021).
 
 ### Záznamy o postupu (Changelog)
+- **2026-10-29 (předání FE týmu)**:
+  - Přihlášení cookie pro prohlížeč, `POST /api/auth/logout`, cookie API vrací 401/403 místo přesměrování (ADR-018).
+  - CORS s credentials (localhost v Development, jinak `Cors:AllowedOrigins`); ověřeno i pro chybové odpovědi.
+  - API v Dockeru: `src/Trasy.Api/Dockerfile`, služba `api` s healthcheckem, volume pro klíče Data Protection, `.env.example` pro ORS klíč (ADR-019).
+  - Skripty `start-backend.cmd/.ps1/.sh` (kontrola a spuštění Dockeru, `compose up --wait`, výpis URL a účtů) a `stop-backend.cmd/.sh`; `.gitattributes` pro konce řádků skriptů.
+  - Kontrakt [docs/openapi.json](docs/openapi.json) + test aktuálnosti (ADR-020); `Swagger:Enabled`.
+  - Sekce 6 pro FE tým, pravidla pro FE agenty v [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) odkazující na AGENTS.md.
+  - Hardening odložen (ADR-021). 41 testů, všechny procházejí; ověřeno: start skriptem, cookie login z jiného originu, přežití přihlášení po re-create kontejneru, zkouška čistým klonem (viz níže).
 - **2026-10-29 (OSM data, routing)**:
   - Rozhodnuto: Leaflet místo MapLibre (ADR-014), POI z OSM importem vyfiltrovaného extraktu ČR (ADR-015), routing přes veřejné openrouteservice (ADR-016), limit POI v odpovědích (ADR-017).
   - Importér POI `tools/Trasy.OsmImport` + `Modules/Places/Osm` (OsmSharp, COPY + upsert, přepočet `route_pois`).
@@ -204,12 +227,16 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 ## 5. Jak spustit a přispívat do projektu
 
 ### 5.1 Požadavky
-- .NET SDK 9
-- Docker Desktop (databáze a integrační testy)
+- Docker Desktop (vždy – databáze, API v kontejneru, integrační testy)
+- .NET SDK 9 (vývoj backendu i Blazor frontendu)
 
 ### 5.2 Spuštění backendu
+**Celý backend v Dockeru** (frontend, demo): `start-backend.cmd` / `./start-backend.sh`, případně `docker compose up -d --build --wait`. Po změně backend kódu stačí skript spustit znovu (image se přestaví).
+
+**Vývoj backendu** (API na hostu, rychlé změny / debugger):
 ```bash
-docker compose up -d --wait db              # PostgreSQL + PostGIS na localhost:5433
+docker compose up -d --wait db              # jen PostgreSQL + PostGIS na localhost:5433
+docker compose stop api                     # pokud běží API kontejner (port 5073)
 dotnet tool restore                         # dotnet-ef
 dotnet run --project src/Trasy.Api --launch-profile http
 ```
@@ -227,8 +254,10 @@ dotnet run -c Release --project tools/Trasy.OsmImport -- data/osm/czech-republic
 #    --keep-demo-pois  ponechá ruční demo POI; jiný DB: env ConnectionStrings__Default
 
 # 2) Reálné trasy: zdarma klíč na https://openrouteservice.org/dev/#/signup, uložit mimo git
-dotnet user-secrets set "Routing:OpenRouteService:ApiKey" "<klíč>" --project src/Trasy.Api
+dotnet user-secrets set "Routing:OpenRouteService:ApiKey" "<klíč>" --project src/Trasy.Api   # API přes dotnet run
+#    API v Dockeru: zkopírovat .env.example na .env a vyplnit ORS_API_KEY, pak znovu start-backend
 ```
+Import POI do databáze v Dockeru funguje stejně (DB je na `localhost:5433`), stačí ho spustit z hostu.
 Bez kroku 1 zůstávají demo POI, bez kroku 2 se trasy generují offline (`SyntheticLoopRouteGenerator`). Pro aktualizaci dat stačí stáhnout nový extrakt a import spustit znovu.
 
 ### 5.4 Testy a migrace
@@ -237,16 +266,17 @@ dotnet test                                                      # vyžaduje bě
 dotnet ef migrations add <Name> --project src/Trasy.Api --output-dir Infrastructure/Persistence/Migrations
 ```
 
-### 5.5 Pozdější kontejnerizace API (připraveno)
-Aplikace bere connection string z `ConnectionStrings__Default` a migrace/seed řídí přes `Database__ApplyMigrationsOnStartup` / `Database__SeedDemoData`. Stačí přidat Dockerfile a službu do `compose.yaml`, např.:
-```yaml
-  api:
-    build: { context: ., dockerfile: src/Trasy.Api/Dockerfile }
-    environment:
-      ConnectionStrings__Default: Host=db;Port=5432;Database=trasy;Username=trasy;Password=trasy
-      Database__ApplyMigrationsOnStartup: "true"
-    depends_on: { db: { condition: service_healthy } }
-```
+### 5.5 Konfigurace API (proměnné prostředí)
+| Proměnná | Význam | Výchozí |
+|---|---|---|
+| `ConnectionStrings__Default` | připojení k PostgreSQL | Development: `localhost:5433`; compose: `db:5432` |
+| `Database__ApplyMigrationsOnStartup`, `Database__SeedDemoData` | migrace / demo data při startu | `true` v Development |
+| `Routing__OpenRouteService__ApiKey` | klíč ORS, zapíná reálný routing | prázdné → offline generátor |
+| `Cors__AllowedOrigins__0…`, `Cors__AllowAnyLocalhost` | povolené originy frontendu | Development: libovolný localhost |
+| `DataProtection__KeysPath` | složka klíčů pro cookie/tokeny | v kontejneru `/keys` (volume) |
+| `Swagger__Enabled` | Swagger mimo Development | jen Development |
+
+Frontend v Dockeru se později přidá jako další služba do `compose.yaml` (vlastní origin přidat do `Cors__AllowedOrigins`, nebo frontend i API za jeden reverse proxy – pak CORS není potřeba).
 
 ### 5.6 Nastavení Git Hooků
 Repozitář má předpřipravené hooky ve složce `.githooks`. Po naklonování repozitáře stačí jednorázově spustit:
@@ -255,3 +285,94 @@ git config core.hooksPath .githooks
 chmod +x .githooks/pre-commit
 ```
 Hook automaticky zajistí, že žádný commit neprojde bez aktualizace `README.md`.
+
+---
+
+## 6. Pro frontend tým (rychlý start)
+
+Tato sekce je psaná tak, aby ji šlo předat AI agentovi („přečti si README sekci 6 a AGENTS.md“). Backend dělat nemusíte – stačí ho spustit a volat jeho API.
+
+### 6.1 Jednorázová příprava
+1. Nainstalujte **Docker Desktop** (<https://www.docker.com/products/docker-desktop/>), jednou ho spusťte a počkejte na „Engine running“.
+2. Nainstalujte **.NET SDK 9** (<https://dotnet.microsoft.com/download/dotnet/9.0>) – potřeba pro Blazor.
+3. Naklonujte repozitář a v jeho složce jednou spusťte `git config core.hooksPath .githooks` (zapne kontrolu README před commitem).
+
+### 6.2 Spuštění backendu
+- **Windows**: dvojklik na `start-backend.cmd` (agent: `powershell -ExecutionPolicy Bypass -File .\start-backend.ps1`).
+- **macOS / Linux**: `./start-backend.sh`.
+- První spuštění trvá několik minut (stahují se image). Skript sám spustí Docker Desktop, pokud neběží, a na konci vypíše adresy.
+- Ověření: <http://localhost:5073/swagger> se otevře. **Zastavení**: `stop-backend.cmd` / `./stop-backend.sh`. **Smazání všech dat** (vrátí demo data): `docker compose down -v`. **Logy**: `docker compose logs -f api`.
+- Demo účty, heslo `Demo123!`: `demo@trasy.demo`, `anna@trasy.demo`, `petr@trasy.demo`. Demo data jsou kolem **Hradce Králové** (50.2092, 15.8328) – tam zkoušejte generování a hledání tras.
+- Import POI z OSM ani klíč k openrouteservice pro práci na UI **nepotřebujete** (bez klíče se generují jednoduché demo okruhy).
+
+### 6.3 Kde psát kód
+- Frontend patří do **`src/Trasy.Web`** (Blazor WebAssembly standalone), přidejte ho do `Trasy.sln` (`dotnet sln add src/Trasy.Web`).
+- **Neměňte** `src/Trasy.Api`, `tests/`, `tools/`, `compose.yaml` ani `docs/openapi.json`. Chybí-li něco v API, napište backendu (Martin Rohr).
+- Adresa API: `http://localhost:5073` (nastavte jako konfiguraci, ne natvrdo v kódu, např. `wwwroot/appsettings.json` → `"ApiBaseUrl"`).
+- **Přesný popis všech endpointů, requestů a odpovědí je v [docs/openapi.json](docs/openapi.json)** – agent má číst tento soubor. Interaktivně: Swagger UI.
+
+### 6.4 Přihlášení (cookie)
+Prohlížeč dostane po přihlášení HttpOnly cookie a posílá ji sám – v kódu se **neukládá žádný token**. Každý request na API musí mít zapnuté „credentials“:
+
+```csharp
+// CookieHandler.cs – přidá k requestům cookie (vzor Microsoftu „Blazor WebAssembly standalone with Identity“)
+using Microsoft.AspNetCore.Components.WebAssembly.Http;
+
+public class CookieHandler : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        request.SetBrowserRequestCredentials(BrowserRequestCredentials.Include);
+        request.Headers.Add("X-Requested-With", "XMLHttpRequest");
+        return base.SendAsync(request, ct);
+    }
+}
+
+// Program.cs (vyžaduje NuGet balíček Microsoft.Extensions.Http)
+builder.Services.AddTransient<CookieHandler>();
+builder.Services.AddHttpClient("Api", c => c.BaseAddress = new Uri(builder.Configuration["ApiBaseUrl"] ?? "http://localhost:5073"))
+    .AddHttpMessageHandler<CookieHandler>();
+// v komponentách: @inject IHttpClientFactory Http  →  var api = Http.CreateClient("Api");
+```
+
+| Akce | Request | Odpověď |
+|---|---|---|
+| Registrace | `POST /api/auth/register` `{ "email", "password" }` | `200`; chyby `400` (heslo min. 6 znaků, velké/malé písmeno, číslice, speciální znak; e-mail obsazen) |
+| Přihlášení | `POST /api/auth/login?useCookies=true` `{ "email", "password" }` | `200` + cookie; špatné údaje `401` |
+| Kdo je přihlášen | `GET /api/users/me` | `200` `{ id, email, displayName, createdAt }`, nepřihlášen `401` |
+| Zobrazované jméno | `PUT /api/users/me` `{ "displayName" }` | `200` |
+| Odhlášení | `POST /api/auth/logout` s tělem `{}` | `204` |
+
+Stav přihlášení v Blazoru: vlastní `AuthenticationStateProvider`, který volá `GET /api/users/me` (200 = přihlášen, 401 = ne).
+
+### 6.5 Mapa (Leaflet) a data
+- Geometrie trasy (`geometry`) je **GeoJSON LineString** – rovnou `L.geoJSON(geometry).addTo(map)`.
+- Body (`start`, `location` u POI) jsou objekty `{ "lat", "lon" }` → `L.marker([p.lat, p.lon])`. Pozor: GeoJSON má pořadí `[lon, lat]`, Leaflet `[lat, lon]`.
+- Dlaždice pro vývoj: `https://tile.openstreetmap.org/{z}/{x}/{y}.png` s atribucí `© OpenStreetMap contributors` (**povinné**).
+- Kategorie POI: `nature`, `viewpoint`, `historic`, `culture`, `water`, `food` (vhodné pro ikonky / filtry). Odpověď obsahuje max. 50 POI, celkový počet je `poiCount`.
+- Výčty se posílají jako text: `activityType` = `Hiking` | `Cycling`, `sort` = `Rating` | `Distance` | `Newest`.
+
+### 6.6 Typické obrazovky → endpointy
+| Obrazovka | Endpointy |
+|---|---|
+| Naplánovat výlet | `POST /api/planning/generate` → zobrazit kandidáty (seřazené, `score`, `pois`) → „Uložit“ = `POST /api/routes` s `geometry`, `distanceMeters`, `durationSeconds` vybraného kandidáta |
+| Trasy v okolí | `GET /api/routes/public?lat=…&lon=…&radiusKm=10&sort=Rating` |
+| Detail trasy | `GET /api/routes/{id}` (obsahuje `isFavorite`, `myRating`, `averageRating`) |
+| Moje trasy | `GET /api/routes/mine`; zveřejnit/přejmenovat `PATCH /api/routes/{id}` `{ "isPublic": true }`; smazat `DELETE` |
+| Hodnocení / oblíbené | `PUT /api/routes/{id}/rating` `{ "value": 1–5 }`; `PUT`/`DELETE /api/routes/{id}/favorite`; seznam `GET /api/favorites` |
+
+### 6.7 Chyby
+Všechny chyby mají formát ProblemDetails: `{ "status", "title", "detail" }`, validační `400` navíc `"errors": { "pole": ["zpráva"] }` – zobrazte zprávy u příslušných polí. `401` = přihlásit se, `403` = nepatří vám, `404` = neexistuje nebo je soukromá, `502`/`503` = problém s routing službou (zkusit později).
+
+### 6.8 Co zatím neexistuje
+- **Vyhledání místa podle názvu** („Adršpach“) – zatím zadávejte start kliknutím do mapy. Endpoint přibude (`GET /api/places/search`).
+- Skóre kandidátů jsou si s reálnými daty podobná (ladí se).
+
+### 6.9 Když něco nefunguje
+| Problém | Řešení |
+|---|---|
+| Skript hlásí obsazený port 5073 nebo 5433 | Jiný program ho používá (např. `dotnet run` API). Zastavte ho, nebo `docker ps` a zastavte cizí kontejner. |
+| V prohlížeči „CORS error“ / „Failed to fetch“ | Běží backend? Volá FE přesně `http://localhost:5073`? Má request `CookieHandler`? FE musí běžet na `localhost` (ne IP adrese). |
+| Po přihlášení `401` | Chybí `?useCookies=true` u loginu nebo `CookieHandler` u requestu. |
+| Divná / stará data | `docker compose down -v` a znovu `start-backend`. |
+| Commit odmítnut hláškou o README | Přidejte do README (sekce 4, Changelog) řádek o změně a `git add README.md`. Commit zprávy **anglicky**. |
