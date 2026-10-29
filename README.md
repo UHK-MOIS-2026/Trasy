@@ -193,7 +193,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 ### Záznamy o postupu (Changelog)
 - **2026-10-29 (podpora macOS)**:
   - `postgis/postgis:17-3.5` je publikován jen pro `linux/amd64` (ověřeno manifestem) – na Apple Silicon by stažení selhalo. Doplněno `platform: linux/amd64` u služby `db` v `compose.yaml` a stejná platforma pro testovací kontejner (Testcontainers 4.4 → 4.16, který volbu platformy podporuje). API image je multi-arch, běží nativně.
-  - Návod pro Mac (Rosetta) v sekci 6.1 a 6.9. Na skutečném Macu zatím neověřeno.
+  - Návod pro Mac (Rosetta) v sekci 6.1 a 6.9. Ověřeno na M-series Macu s Docker Desktop 29.2.1 (Docker hlásí architekturu `aarch64`): `./start-backend.sh` spustil službu `db` i `api` ve stavu `healthy`; `/health` vrátil `Healthy` a Swagger UI i OpenAPI vrátily HTTP 200.
 - **2026-10-29 (předání FE týmu)**:
   - Přihlášení cookie pro prohlížeč, `POST /api/auth/logout`, cookie API vrací 401/403 místo přesměrování (ADR-018).
   - CORS s credentials (localhost v Development, jinak `Cors:AllowedOrigins`); ověřeno i pro chybové odpovědi.
