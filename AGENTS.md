@@ -21,7 +21,7 @@ Tento dokument definuje základní pravidla, zásady fungování a pracovní pos
 ---
 
 ### 📖 2. README.md jako jediný zdroj pravdy (SSOT - Single Source of Truth)
-- [README.md](file:///Users/janhes/Documents/UHK/Navazující/MOIS/Trasy/README.md) slouží jako **jediný a autoritativní zdroj pravdy** pro celý projekt.
+- [README.md](README.md) slouží jako **jediný a autoritativní zdroj pravdy** pro celý projekt.
 - Obsahuje:
   1. **Zadání projektu** (cíle, požadavky, zadávací parametry).
   2. **Technickou dokumentaci** (architektura, použité technologie, datové modely, rozhraní/API, struktura projektu).
@@ -51,6 +51,14 @@ Před spuštěním každého `git commit` je agent **povinen**:
 
 ---
 
+### 🇬🇧 5. Git záznamy výhradně v angličtině
+- **Veškeré git záznamy se píší pouze anglicky**: commit messages, názvy větví, názvy tagů, titulky a popisy pull requestů i komentáře v code review.
+- Commit messages používají formát [Conventional Commits](https://www.conventionalcommits.org/) – např. `feat: add community route search`, `fix: validate rating range`, `docs: update README decision log`.
+- Předmět commitu je v rozkazovacím způsobu, max. ~72 znaků, bez tečky na konci; tělo (volitelné) vysvětluje *proč*.
+- Pravidlo se týká pouze gitu – obsah `README.md` a komunikace s uživatelem se řídí sekcí 4 (Jazyk komunikace a dokumentace).
+
+---
+
 ## 3. Standardní workflow agenta při práci na úkolu
 
 ```mermaid
@@ -60,7 +68,7 @@ flowchart TD
     C --> D[Ověření funkčnosti a testy]
     D --> E[Aktualizace README.md - SSOT:\n- Technická dokumentace\n- Seznam rozhodnutí\n- Log postupu]
     E --> F[git add soubory + README.md]
-    F --> G[git commit s výstižnou zprávou]
+    F --> G[git commit s výstižnou anglickou zprávou]
     G --> H[Report uživateli o dokončení]
     H --> I{Uživatel dal explicitní pokyn k pushi?}
     I -- Ano --> J[git push]

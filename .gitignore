@@ -22,3 +22,10 @@ npm-debug.log*
 dist/
 build/
 *.egg-info/
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/

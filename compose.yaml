@@ -1,0 +1,23 @@
+# Local development database (PostgreSQL 17 + PostGIS 3.5).
+# Start: docker compose up -d db    Stop: docker compose down    Reset data: docker compose down -v
+# The API itself runs on the host (dotnet run); an "api" service can be added here later.
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_DB: trasy
+      POSTGRES_USER: trasy
+      POSTGRES_PASSWORD: trasy
+    ports:
+      # Host port 5433 avoids clashes with a locally installed PostgreSQL or other projects on 5432.
+      - "5433:5432"
+    volumes:
+      - trasy-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trasy -d trasy"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  trasy-db:
