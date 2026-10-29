@@ -1,0 +1,110 @@
+### Trasy API – demo walkthrough
+### Works with VS Code "REST Client", Rider and Visual Studio. Start DB + API first (see README, section 5).
+
+@host = http://localhost:5073
+@hkLat = 50.2092
+@hkLon = 15.8328
+
+### 1) Community search: public routes within 10 km of Hradec Králové, best rated first (anonymous)
+GET {{host}}/api/routes/public?lat={{hkLat}}&lon={{hkLon}}&radiusKm=10&sort=Rating
+
+### 1b) Only cycling routes up to 35 km, nearest first
+GET {{host}}/api/routes/public?lat={{hkLat}}&lon={{hkLon}}&radiusKm=10&activity=Cycling&maxLengthKm=35&sort=Distance
+
+### 2) Log in as a seeded demo user (password for all demo users: Demo123!)
+# @name login
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "demo@trasy.demo", "password": "Demo123!" }
+
+###
+@token = {{login.response.body.accessToken}}
+
+### 3) Who am I
+GET {{host}}/api/users/me
+Authorization: Bearer {{token}}
+
+### 4) Generate 3 ranked loop candidates (~15 km hike, prefers nature + viewpoints)
+# @name generate
+POST {{host}}/api/planning/generate
+Content-Type: application/json
+
+{
+  "start": { "lat": {{hkLat}}, "lon": {{hkLon}} },
+  "activityType": "Hiking",
+  "distanceKm": 15,
+  "preferences": ["nature", "viewpoint"]
+}
+
+### 5) Save the best candidate as a public route (POIs within 500 m are attached by PostGIS)
+# @name save
+POST {{host}}/api/routes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Můj okruh z dema",
+  "activityType": "Hiking",
+  "geometry": {{generate.response.body.$[0].geometry}},
+  "distanceMeters": {{generate.response.body.$[0].distanceMeters}},
+  "durationSeconds": {{generate.response.body.$[0].durationSeconds}},
+  "isPublic": true
+}
+
+###
+@routeId = {{save.response.body.id}}
+
+### 6) Route detail (GeoJSON geometry + POIs + my rating/favorite flags)
+GET {{host}}/api/routes/{{routeId}}
+Authorization: Bearer {{token}}
+
+### 7) My routes (incl. private ones)
+GET {{host}}/api/routes/mine
+Authorization: Bearer {{token}}
+
+### 8) Log in as another user, rate and favorite the new route
+# @name loginAnna
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "anna@trasy.demo", "password": "Demo123!" }
+
+###
+PUT {{host}}/api/routes/{{routeId}}/rating
+Authorization: Bearer {{loginAnna.response.body.accessToken}}
+Content-Type: application/json
+
+{ "value": 5 }
+
+###
+PUT {{host}}/api/routes/{{routeId}}/favorite
+Authorization: Bearer {{loginAnna.response.body.accessToken}}
+
+###
+GET {{host}}/api/favorites
+Authorization: Bearer {{loginAnna.response.body.accessToken}}
+
+### 9) Validation: rating out of range -> 400 ProblemDetails
+PUT {{host}}/api/routes/{{routeId}}/rating
+Authorization: Bearer {{loginAnna.response.body.accessToken}}
+Content-Type: application/json
+
+{ "value": 7 }
+
+### 10) Owner makes it private -> others get 404
+PATCH {{host}}/api/routes/{{routeId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "isPublic": false }
+
+###
+GET {{host}}/api/routes/{{routeId}}
+Authorization: Bearer {{loginAnna.response.body.accessToken}}
+
+### 11) Register a brand new user
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{ "email": "novy@trasy.demo", "password": "Demo123!" }

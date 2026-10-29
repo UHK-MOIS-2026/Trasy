@@ -22,3 +22,16 @@ npm-debug.log*
 dist/
 build/
 *.egg-info/
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+
+# Downloaded OSM extracts
+data/
+
+# Local secrets for docker compose
+.env
