@@ -11,6 +11,8 @@ name: trasy
 services:
   db:
     image: postgis/postgis:17-3.5
+    # The image is published for amd64 only; Apple Silicon Macs run it via emulation (Rosetta) instead of failing.
+    platform: linux/amd64
     environment:
       POSTGRES_DB: trasy
       POSTGRES_USER: trasy

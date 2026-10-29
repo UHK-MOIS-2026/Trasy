@@ -191,6 +191,9 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Před nasazením bezpečnostní hardening (ADR-021).
 
 ### Záznamy o postupu (Changelog)
+- **2026-10-29 (podpora macOS)**:
+  - `postgis/postgis:17-3.5` je publikován jen pro `linux/amd64` (ověřeno manifestem) – na Apple Silicon by stažení selhalo. Doplněno `platform: linux/amd64` u služby `db` v `compose.yaml` a stejná platforma pro testovací kontejner (Testcontainers 4.4 → 4.16, který volbu platformy podporuje). API image je multi-arch, běží nativně.
+  - Návod pro Mac (Rosetta) v sekci 6.1 a 6.9. Na skutečném Macu zatím neověřeno.
 - **2026-10-29 (předání FE týmu)**:
   - Přihlášení cookie pro prohlížeč, `POST /api/auth/logout`, cookie API vrací 401/403 místo přesměrování (ADR-018).
   - CORS s credentials (localhost v Development, jinak `Cors:AllowedOrigins`); ověřeno i pro chybové odpovědi.
@@ -296,6 +299,7 @@ Tato sekce je psaná tak, aby ji šlo předat AI agentovi („přečti si README
 
 ### 6.1 Jednorázová příprava
 1. Nainstalujte **Docker Desktop** (<https://www.docker.com/products/docker-desktop/>), jednou ho spusťte a počkejte na „Engine running“.
+   - **Mac s Apple Silicon (M1–M4)**: v Docker Desktop → Settings → General zapněte „Use Rosetta for x86_64/amd64 emulation on Apple Silicon“ (bývá zapnuto). Databázový image existuje jen pro amd64 a běží emulovaně – funguje, jen první start je pomalejší.
 2. Nainstalujte **.NET SDK 9** (<https://dotnet.microsoft.com/download/dotnet/9.0>) – potřeba pro Blazor.
 3. Naklonujte repozitář a v jeho složce jednou spusťte `git config core.hooksPath .githooks` (zapne kontrolu README před commitem).
 
@@ -377,4 +381,5 @@ Všechny chyby mají formát ProblemDetails: `{ "status", "title", "detail" }`, 
 | V prohlížeči „CORS error“ / „Failed to fetch“ | Běží backend? Volá FE přesně `http://localhost:5073`? Má request `CookieHandler`? FE musí běžet na `localhost` (ne IP adrese). |
 | Po přihlášení `401` | Chybí `?useCookies=true` u loginu nebo `CookieHandler` u requestu. |
 | Divná / stará data | `docker compose down -v` a znovu `start-backend`. |
+| Mac: DB nenaběhne, hláška o `platform` / `amd64` / `exec format error` | Zapněte Rosetta emulaci (6.1) a restartujte Docker Desktop. |
 | Commit odmítnut hláškou o README | Přidejte do README (sekce 4, Changelog) řádek o změně a `git add README.md`. Commit zprávy **anglicky**. |

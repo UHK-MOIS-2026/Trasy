@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using DotNet.Testcontainers.Images;
 using Testcontainers.PostgreSql;
 using Trasy.Api.Infrastructure.Persistence;
 
@@ -20,9 +21,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         Converters = { new JsonStringEnumConverter() },
     };
 
-    private readonly PostgreSqlContainer _db = new PostgreSqlBuilder()
-        .WithImage("postgis/postgis:17-3.5")
-        .Build();
+    // amd64-only image (same as compose.yaml); Apple Silicon runs it via emulation.
+    private readonly PostgreSqlContainer _db =
+        new PostgreSqlBuilder(new DockerImage("postgis/postgis:17-3.5", new Platform("linux/amd64"))).Build();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
