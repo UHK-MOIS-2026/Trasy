@@ -198,7 +198,9 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
   - Skripty `start-backend.cmd/.ps1/.sh` (kontrola a spuštění Dockeru, `compose up --wait`, výpis URL a účtů) a `stop-backend.cmd/.sh`; `.gitattributes` pro konce řádků skriptů.
   - Kontrakt [docs/openapi.json](docs/openapi.json) + test aktuálnosti (ADR-020); `Swagger:Enabled`.
   - Sekce 6 pro FE tým, pravidla pro FE agenty v [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) odkazující na AGENTS.md.
-  - Hardening odložen (ADR-021). 41 testů, všechny procházejí; ověřeno: start skriptem, cookie login z jiného originu, přežití přihlášení po re-create kontejneru, zkouška čistým klonem (viz níže).
+  - Hardening odložen (ADR-021). 41 testů, všechny procházejí; ověřeno: start skriptem, cookie login z jiného originu, přežití přihlášení po re-create kontejneru.
+  - **Zkouška čistým klonem** (prázdná složka, jen kroky ze sekce 6, `./start-backend.sh`): backend běží za 30 s (s lokálně staženými image; první běh na novém PC stahuje image – několik minut), demo data, generování, cookie login a Swagger fungují; obsazený port vede na srozumitelnou chybu skriptu.
+  - Nalezeno při zkoušce: API spadlo, když DB nebyla při startu dosažitelná (DNS kontejneru). Opraveno: čekání na DB s opakováním (~30 s) + `restart: on-failure:3`; ověřeno spuštěním API se zastavenou DB.
 - **2026-10-29 (OSM data, routing)**:
   - Rozhodnuto: Leaflet místo MapLibre (ADR-014), POI z OSM importem vyfiltrovaného extraktu ČR (ADR-015), routing přes veřejné openrouteservice (ADR-016), limit POI v odpovědích (ADR-017).
   - Importér POI `tools/Trasy.OsmImport` + `Modules/Places/Osm` (OsmSharp, COPY + upsert, přepočet `route_pois`).

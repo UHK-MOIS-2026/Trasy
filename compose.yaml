@@ -39,6 +39,7 @@ services:
       - "5073:8080"
     volumes:
       - trasy-keys:/keys
+    restart: on-failure:3
     depends_on:
       db:
         condition: service_healthy
