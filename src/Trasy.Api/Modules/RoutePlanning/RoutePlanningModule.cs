@@ -20,7 +20,8 @@ public record RouteCandidateDto(
     double? ElevationGainMeters,
     int Score,
     GeoJsonLineString Geometry,
-    IReadOnlyList<RoutePoiDto> Pois);
+    IReadOnlyList<RoutePoiDto> Pois,
+    int PoiCount);
 
 /// <summary>Orchestrates route generation: routing engine → POIs along each candidate → ranking.</summary>
 public sealed class RoutePlanningService(IRouteGenerator generator, IPoiProvider poiProvider)
@@ -68,18 +69,34 @@ public sealed class RoutePlanningService(IRouteGenerator generator, IPoiProvider
                 s.Route.ElevationGainMeters,
                 s.Score,
                 GeoJsonLineString.From(s.Route.Geometry),
-                s.Pois.Select(p => new RoutePoiDto(
+                s.Pois.Take(RouteService.MaxPoisInResponse).Select(p => new RoutePoiDto(
                     p.Poi.Id, p.Poi.Name, p.Poi.Category, GeoPoint.From(p.Poi.Location), Math.Round(p.DistanceMeters)))
-                    .ToList()))
+                    .ToList(),
+                s.Pois.Count))
             .ToList();
     }
 }
 
 public static class RoutePlanningModule
 {
-    public static IServiceCollection AddRoutePlanningModule(this IServiceCollection services) => services
-        .AddSingleton<IRouteGenerator, SyntheticLoopRouteGenerator>()
-        .AddScoped<RoutePlanningService>();
+    /// <summary>
+    /// Uses openrouteservice when Routing:OpenRouteService:ApiKey is configured, otherwise the offline synthetic generator.
+    /// </summary>
+    public static IServiceCollection AddRoutePlanningModule(this IServiceCollection services, IConfiguration configuration)
+    {
+        var orsSection = configuration.GetSection(OpenRouteServiceOptions.Section);
+        services.Configure<OpenRouteServiceOptions>(orsSection);
+
+        if (!string.IsNullOrWhiteSpace(orsSection[nameof(OpenRouteServiceOptions.ApiKey)]))
+        {
+            services.AddHttpClient<IRouteGenerator, OpenRouteServiceRouteGenerator>(c => c.Timeout = TimeSpan.FromSeconds(30));
+        }
+        else
+        {
+            services.AddSingleton<IRouteGenerator, SyntheticLoopRouteGenerator>();
+        }
+        return services.AddScoped<RoutePlanningService>();
+    }
 
     public static IEndpointRouteBuilder MapRoutePlanningEndpoints(this IEndpointRouteBuilder app)
     {

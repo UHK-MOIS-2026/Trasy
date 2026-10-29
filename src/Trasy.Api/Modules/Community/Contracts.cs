@@ -64,6 +64,7 @@ public record RouteDetailDto(
     GeoPoint Start,
     GeoJsonLineString Geometry,
     IReadOnlyList<RoutePoiDto> Pois,
+    int PoiCount,
     double? AverageRating,
     int RatingCount,
     bool IsFavorite,

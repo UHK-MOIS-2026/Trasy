@@ -29,7 +29,7 @@
 | Oblast | Zodpovědnost |
 |---|---|
 | Backend / DB | Martin Rohr |
-| Frontend (Blazor WASM + MapLibre), Docker, AI/MCP | *(doplní tým)* |
+| Frontend (Blazor WASM + Leaflet), Docker, AI/MCP | *(doplní tým)* |
 
 ---
 
@@ -46,21 +46,39 @@ src/Trasy.Api/
 └── Modules/
     ├── Identity/                      # AppUser, /api/auth (ASP.NET Identity), /api/users/me
     ├── Places/                        # Poi, IPoiProvider (+ DatabasePoiProvider)
+    │   └── Osm/                       # OsmPoiMapper (tagy → kategorie), OsmPoiExtractor, OsmPoiImporter
     ├── Community/                     # SavedRoute, Rating, Favorite, RouteService, CommunityService
-    └── RoutePlanning/                 # IRouteGenerator (+ SyntheticLoopRouteGenerator), RouteRanker
+    └── RoutePlanning/                 # IRouteGenerator (+ OpenRouteService…, SyntheticLoop…), RouteRanker
+tools/Trasy.OsmImport/                 # konzolový import POI z OSM extraktu (.pbf) do DB
 tests/Trasy.Tests/
-├── Unit/                              # Geo, generátor smyček, ranking
-└── Integration/                       # celé API proti PostGIS v Testcontainers
+├── Unit/                              # Geo, generátory, ranking, mapování OSM tagů, ORS klient
+└── Integration/                       # celé API a OSM import proti PostGIS v Testcontainers
 ```
+
+**OSM data (ADR-015)**: do DB se **neimportuje celé OSM**, jen vyfiltrovaná POI. Extrakt ČR z Geofabriku (`czech-republic-latest.osm.pbf`, ~907 MiB) zpracuje `tools/Trasy.OsmImport` ve dvou průchodech (1. POI uzly + POI cesty a ID jejich uzlů, 2. souřadnice jen těchto uzlů → bod uvnitř plochy / prostřední vrchol). Výsledek jde přes `COPY` do dočasné tabulky a v jedné transakci: upsert podle `external_id` (`osm:node/…`, `osm:way/…`) → smazání OSM POI, která z extraktu zmizela → (volitelně) smazání demo POI → přepočet `route_pois` pro všechny uložené trasy. Import je idempotentní, pro aktualizaci stačí stáhnout čerstvý extrakt a spustit znovu. Relace (velké multipolygony) se zatím přeskakují.
+
+| Kategorie | OSM tagy (první shoda vyhrává; bez `name` se přeskakuje, pokud není uvedeno náhradní jméno) |
+|---|---|
+| `viewpoint` | `tourism=viewpoint` („Vyhlídka“), `man_made=tower` + `tower:type=observation` („Rozhledna“) |
+| `historic` | `historic=castle\|ruins\|fort\|manor\|archaeological_site\|city_gate\|monument\|battlefield\|tower` |
+| `culture` | `tourism=museum\|gallery\|zoo\|attraction\|theme_park` |
+| `nature` | `natural=peak\|cave_entrance\|rock\|stone\|spring\|saddle`, `leisure=nature_reserve\|park\|garden` |
+| `water` | `waterway=waterfall` („Vodopád“), `natural=water` |
+| `food` | `amenity=restaurant\|cafe\|pub\|biergarten` |
+
+Záměrně vynecháno: boží muka / kříže, drobné pomníky, fast food – v ČR jich jsou desetitisíce a přehlušily by ranking. Jméno se bere z `name:cs`, jinak `name`; všechny tagy se ukládají do `metadata` (jsonb).
 
 **Vrstvení**: endpoint (tenký, HTTP) → aplikační služba (`RouteService`, `CommunityService`, `RoutePlanningService`; nezávislá na HTTP, aby ji mohly volat i MCP tools) → `AppDbContext` / poskytovatelé (`IRouteGenerator`, `IPoiProvider`).  
 Služby hlásí chyby výjimkami `DomainValidationException` / `NotFoundException` / `ForbiddenException`, které `AppExceptionHandler` převádí na `400` / `404` / `403` ve formátu ProblemDetails.
 
 **Generování trasy** (`POST /api/planning/generate`):
-1. `IRouteGenerator` vytvoří N okružních kandidátů (zatím `SyntheticLoopRouteGenerator` – deterministické „zvlněné kružnice“ přes start, bez reálných cest; později openrouteservice `round_trip`).
+1. `IRouteGenerator` vytvoří N okružních kandidátů: `OpenRouteServiceRouteGenerator` (ORS `round_trip` po reálných cestách, jeden request na alternativu s jiným `seed`, profil `foot-hiking` / `cycling-regular`, vrací i stoupání) – použije se automaticky, je-li nastaven `Routing:OpenRouteService:ApiKey`; jinak offline `SyntheticLoopRouteGenerator` (deterministické „zvlněné kružnice“ přes start, bez reálných cest). Použitý generátor se vypíše do logu při startu.
 2. Pro každého kandidáta `IPoiProvider` najde POI do **500 m** od trasy (PostGIS `ST_DWithin` nad geography).
 3. `RouteRanker` spočítá skóre 0–100: **40 %** shoda délky s cílem (0 bodů při odchylce ≥ 25 %), **60 %** POI (s preferencemi se počítají jen preferované kategorie, plné skóre od 3 POI; bez preferencí jakékoli, plné od 5).
 4. Kandidáti se vrátí seřazení; neukládají se – klient vybraného pošle na `POST /api/routes`.
+5. Odpovědi obsahují nejvýše **50 nejbližších POI** (`pois`) a celkový počet (`poiCount`) – s daty celé ČR projde městský okruh i stovkami podniků (ADR-017).
+
+Chyby externích služeb: nedostupný start (ORS kód 2010) → `400`; rate limit / výpadek → `503`; ostatní → `502`.
 
 ### 2.2 Použité technologie
 | Vrstva | Technologie | Stav |
@@ -72,18 +90,18 @@ Služby hlásí chyby výjimkami `DomainValidationException` / `NotFoundExceptio
 | API dokumentace | Swagger / Swashbuckle (`/swagger`, jen Development) | ✅ |
 | Testy | xUnit, `WebApplicationFactory`, Testcontainers (PostGIS) | ✅ |
 | Dev DB | Docker Compose – pouze služba `db` | ✅ |
-| Routing | openrouteservice | ⏳ (stub `SyntheticLoopRouteGenerator`) |
-| POI | OSM / Overpass API | ⏳ (demo POI v DB) |
+| Routing | openrouteservice (veřejné API, klíč) | ✅ (bez klíče fallback `SyntheticLoopRouteGenerator`) |
+| POI | OSM extrakt ČR (Geofabrik) → vlastní importér (OsmSharp) → PostGIS | ✅ |
 | Geocoding | Nominatim za `IGeocodingProvider` | ⏳ |
-| Frontend | Blazor WebAssembly + MapLibre GL JS | ⏳ (jiný člen týmu) |
+| Frontend | Blazor WebAssembly + **Leaflet** (OSM rastrové dlaždice) | ⏳ (jiný člen týmu) |
 | AI | LLM s tool calling + MCP server (C# MCP SDK) | ⏳ |
-| Kontejnerizace API | Docker / Docker Compose | ⏳ (připraveno, viz 5.4) |
+| Kontejnerizace API | Docker / Docker Compose | ⏳ (připraveno, viz 5.5) |
 
 - **Verzování**: Git (s pre-commit hookem pro kontrolu dokumentace), git záznamy anglicky (ADR-004)
 - **AI Agent pravidla**: [AGENTS.md](AGENTS.md)
 
 ### 2.3 Datové struktury a modely
-Všechny prostorové sloupce jsou `geography(…, 4326)` → vzdálenosti v metrech (ADR-008). Souřadnice v API: body jako `{ "lat", "lon" }`, geometrie trasy jako **GeoJSON LineString** (`[lon, lat]`, přímo použitelné v MapLibre).
+Všechny prostorové sloupce jsou `geography(…, 4326)` → vzdálenosti v metrech (ADR-008). Souřadnice v API: body jako `{ "lat", "lon" }`, geometrie trasy jako **GeoJSON LineString** (`[lon, lat]`, přímo použitelné v Leafletu přes `L.geoJSON()`; pozor, `L.latLng`/markery berou pořadí `[lat, lon]`).
 
 | Tabulka | Klíčové sloupce | Poznámky |
 |---|---|---|
@@ -126,13 +144,17 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 | **ADR-004** | 2026-10-29 | Git záznamy (commity, větve, PR, review) výhradně anglicky, formát Conventional Commits | Jednotná a dohledatelná historie, standard v oboru. | Pravidlo v [AGENTS.md](AGENTS.md) (sekce 2.5); README a komunikace zůstávají česky. |
 | **ADR-005** | 2026-10-29 | Backend: ASP.NET Core 9 Minimal APIs + EF Core 9 + Npgsql + PostgreSQL 17/PostGIS 3.5 | Odpovídá návrhu z konzultace; .NET 9 je SDK dostupné v týmu. Minimal APIs = málo boilerplate pro demo. | Přechod na .NET 10 (LTS) je možný později jen změnou TFM a verzí balíčků. |
 | **ADR-006** | 2026-10-29 | Modulární monolit jako **jeden projekt** se složkami `Modules/*` a aplikačními službami nezávislými na HTTP | Projekt na modul je pro školní rozsah zbytečná režie; služby bez HTTP závislostí půjde volat z MCP tools. | Rozdělení do projektů lze udělat později bez změny logiky. |
-| **ADR-007** | 2026-10-29 | Dev databáze přes Docker Compose (jen služba `db`, host port **5433**); API běží na hostu; migrace + seed při startu řízené konfigurací | Nativní PostGIS na Windows je pracný, tým bude Docker používat. Port 5433 předchází kolizím s lokálním PostgreSQL. Připojení přes `ConnectionStrings__Default`. | Pozdější kontejnerizace API = přidat službu `api` do `compose.yaml` (viz 5.4) bez změn kódu. |
+| **ADR-007** | 2026-10-29 | Dev databáze přes Docker Compose (jen služba `db`, host port **5433**); API běží na hostu; migrace + seed při startu řízené konfigurací | Nativní PostGIS na Windows je pracný, tým bude Docker používat. Port 5433 předchází kolizím s lokálním PostgreSQL. Připojení přes `ConnectionStrings__Default`. | Pozdější kontejnerizace API = přidat službu `api` do `compose.yaml` (viz 5.5) bez změn kódu. |
 | **ADR-008** | 2026-10-29 | Všechny prostorové sloupce jako `geography(…, 4326)` (i geometrie trasy, v návrhu `geometry`) + GiST indexy | `ST_DWithin` / `ST_Distance` přímo v metrech (POI do 500 m, trasy do X km) bez transformací souřadnic. | Mírně pomalejší než `geometry`, pro rozsah projektu zanedbatelné. |
 | **ADR-009** | 2026-10-29 | Autentizace přes ASP.NET Core Identity `MapIdentityApi` (vestavěné bearer tokeny místo vlastního JWT) | Hotová registrace/login/refresh bez vlastní kryptografie; návrh počítal s JWT. | Tokeny jsou neprůhledné (Data Protection). Bude-li FE/MCP potřebovat standardní JWT, vymění se jen modul Identity. |
-| **ADR-010** | 2026-10-29 | Generování tras za `IRouteGenerator`, pro demo offline `SyntheticLoopRouteGenerator`; POI za `IPoiProvider` z tabulky `pois` | Demo bez API klíčů a závislosti na externích službách; ranking, POI dotazy i ukládání fungují jako s reálnými daty. | Další krok: implementace openrouteservice (`round_trip`) a Overpass (s cache do `pois`). |
+| **ADR-010** | 2026-10-29 | Generování tras za `IRouteGenerator`, pro demo offline `SyntheticLoopRouteGenerator`; POI za `IPoiProvider` z tabulky `pois` | Demo bez API klíčů a závislosti na externích službách; ranking, POI dotazy i ukládání fungují jako s reálnými daty. | Doplněno ORS (ADR-016) a import POI z OSM (ADR-015, nahrazuje plán s Overpass). |
 | **ADR-011** | 2026-10-29 | Skóre kandidáta = 40 % shoda délky + 60 % POI (preferované kategorie) | Jednoduché, vysvětlitelné, testovatelné (`RouteRanker`). | Váhy lze ladit; později lze přidat převýšení, hodnocení, počasí. |
 | **ADR-012** | 2026-10-29 | snake_case názvy tabulek/sloupců (`EFCore.NamingConventions`) | Idiomatické pro PostgreSQL, pohodlné ruční SQL dotazy. | Identity tabulky se jmenují `asp_net_users` apod. |
 | **ADR-013** | 2026-10-29 | Integrační testy celého API proti skutečnému PostGIS v Testcontainers | Prostorové dotazy nelze věrně testovat in-memory providerem. | Spuštění testů vyžaduje běžící Docker. |
+| **ADR-014** | 2026-10-29 | Mapa ve frontendu: **Leaflet** místo MapLibre GL JS | Aplikace vykresluje jen pár linií tras a markerů POI; Leaflet je jednodušší, menší, s bohatými pluginy (clustering, výškový profil, GPX) a snadným JS interopem z Blazoru. MapLibre (vektorové dlaždice, WebGL, 3D) nepotřebujeme. | Backend beze změny (GeoJSON). Dlaždice `tile.openstreetmap.org` jen pro vývoj/demo (usage policy, povinná atribuce „© OpenStreetMap contributors“); při reálném provozu přepnout na poskytovatele s free tierem (Mapy.com, Thunderforest, MapTiler) – změna URL. |
+| **ADR-015** | 2026-10-29 | Data postavená na OSM: do PostGIS se importují jen **vyfiltrovaná POI celé ČR** vlastním .NET importérem (OsmSharp); ne celé OSM, ne Overpass za běhu | Plný import ČR (osm2pgsql) by měl odhadem 10–20 GB a desítky minut a aplikace by většinu dat nevyužila; routing čte surový extrakt sám. Overpass za běhu je pomalý a omezený. Vlastní importér nepotřebuje nativní nástroje ani Docker a mapování tagů je testovatelné. | Import ČR trvá jednotky minut a málo paměti (viz changelog). Relace (multipolygony) zatím přeskočeny. Licence ODbL: atribuce v UI povinná. |
+| **ADR-016** | 2026-10-29 | Routing přes **veřejné openrouteservice API** (`round_trip`) za `IRouteGenerator`; bez API klíče automaticky offline generátor | Reálné trasy po cestách hned, bez vlastní infrastruktury. Free tier (~2 000 req/den, 40/min) na školní projekt stačí (1 request na alternativu). | Klíč jen v user-secrets / env. Později self-hosted GraphHopper/ORS nad stejným extraktem v Dockeru = jen nová implementace / jiná `BaseUrl`. |
+| **ADR-017** | 2026-10-29 | Odpovědi s POI omezeny na 50 nejbližších + `poiCount` | S daty celé ČR mají městské trasy stovky POI; odpověď by zbytečně rostla. | `route_pois` dál ukládá všechna POI do 500 m; ranking počítá se všemi. |
 
 ---
 
@@ -142,19 +164,25 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 - [x] **Milník 0**: Inicializace repozitáře, nastavení agentních pravidel ([AGENTS.md](AGENTS.md)), SSOT [README.md](README.md) a Git hooků.
 - [x] **Milník 1**: Definice přesného zadání a specifikace technologií (první konzultace).
 - [x] **Milník 2**: Návrh datových struktur a základního API/jádra pro trasy – *backend demo* (DB model, migrace, seed, komunitní API, generování se stubem).
-- [ ] **Milník 3**: Implementace algoritmů a optimalizačních metod – reálný routing (openrouteservice), POI z Overpass, geocoding, ladění rankingu.
-- [ ] **Milník 4**: Frontend (Blazor + MapLibre), AI/MCP, Docker pro celou aplikaci, CI.
+- [ ] **Milník 3**: Implementace algoritmů a optimalizačních metod – ✅ reálný routing (openrouteservice), ✅ POI z OSM (celá ČR), ⏳ geocoding, ⏳ ladění rankingu.
+- [ ] **Milník 4**: Frontend (Blazor + Leaflet), AI/MCP, Docker pro celou aplikaci, CI.
 - [ ] **Milník 5**: Testování, vizualizace a vyhodnocení.
 
 ### Další kroky (backend / DB)
-1. `OpenRouteServiceRouteGenerator` (ORS `round_trip`, API klíč v user-secrets / env), výběr implementace konfigurací.
-2. `OverpassPoiProvider` – stažení POI kolem trasy, upsert do `pois` podle `external_id`, mapování OSM tagů na kategorie.
-3. `IGeocodingProvider` + Nominatim, endpoint `GET /api/places/search?q=`.
-4. Domluvit s FE: CORS, formát tokenu (ADR-009), sdílené DTO.
-5. MCP server nad stávajícími službami (`GenerateRoutes`, `SaveRoute`, `SearchCommunityRoutes`, `RateRoute`, `AddFavorite`…).
-6. Služba `api` v `compose.yaml` + Dockerfile, GitHub Actions (build + testy).
+1. `IGeocodingProvider` + Nominatim, endpoint `GET /api/places/search?q=` (vyhledání „Adršpach“).
+2. **Ladění rankingu nad reálnými daty** – s POI celé ČR mají kandidáti skóre 96–99 (POI složka se saturuje už od 3 preferovaných POI), ranking je tak prakticky nerozlišuje. Návrh: hustota POI na km, rozmanitost kategorií, váhy kategorií, převýšení z ORS. Případně relace (multipolygony) v importu.
+3. Domluvit s FE: CORS, formát tokenu (ADR-009), sdílené DTO, atribuce OSM v Leafletu.
+4. MCP server nad stávajícími službami (`GenerateRoutes`, `SaveRoute`, `SearchCommunityRoutes`, `RateRoute`, `AddFavorite`…).
+5. S Docker vlastníkem: služba `api` v `compose.yaml` + Dockerfile, volitelně self-hosted GraphHopper/ORS nad extraktem ČR, job na pravidelný re-import POI, GitHub Actions (build + testy).
 
 ### Záznamy o postupu (Changelog)
+- **2026-10-29 (OSM data, routing)**:
+  - Rozhodnuto: Leaflet místo MapLibre (ADR-014), POI z OSM importem vyfiltrovaného extraktu ČR (ADR-015), routing přes veřejné openrouteservice (ADR-016), limit POI v odpovědích (ADR-017).
+  - Importér POI `tools/Trasy.OsmImport` + `Modules/Places/Osm` (OsmSharp, COPY + upsert, přepočet `route_pois`).
+  - **Naměřeno na extraktu ČR z 2026-10-28** (907 MiB, 107 mil. uzlů/cest): import **3 min**, ~260 MB RAM, **67 157 POI** (food 21 206, nature 19 784, water 12 380, viewpoint 6 185, culture 4 463, historic 3 139), tabulka `pois` **30 MB**, celá DB **49 MB**. Generování 3 kandidátů s POI z celé ČR: 35–350 ms.
+  - `OpenRouteServiceRouteGenerator` (round_trip, výběr dle API klíče, mapování chyb na 400/502/503), user-secrets pro API klíč.
+  - Odpovědi: max. 50 POI + `poiCount`.
+  - 35 testů (mapování tagů, extraktor, import proti PostGIS, ORS klient s falešným HTTP), všechny procházejí. ORS proti živému API zatím neověřeno (chybí klíč).
 - **2026-10-29**:
   - Přidáno pravidlo „git záznamy pouze anglicky“ do [AGENTS.md](AGENTS.md) (ADR-004); opraveny absolutní odkazy v dokumentaci na relativní.
   - Zadání doplněno z [trasy-prvni-konzultace.md](trasy-prvni-konzultace.md).
@@ -191,13 +219,25 @@ dotnet run --project src/Trasy.Api --launch-profile http
 - Průchod demem krok za krokem: [src/Trasy.Api/Trasy.Api.http](src/Trasy.Api/Trasy.Api.http) (VS Code REST Client / Rider / Visual Studio).
 - Reset databáze: `docker compose down -v`.
 
-### 5.3 Testy a migrace
+### 5.3 Reálná data: POI z OSM a routing přes openrouteservice
+```bash
+# 1) POI celé ČR (~907 MiB stažení; složka data/ je v .gitignore)
+curl -L -o data/osm/czech-republic-latest.osm.pbf https://download.geofabrik.de/europe/czech-republic-latest.osm.pbf
+dotnet run -c Release --project tools/Trasy.OsmImport -- data/osm/czech-republic-latest.osm.pbf
+#    --keep-demo-pois  ponechá ruční demo POI; jiný DB: env ConnectionStrings__Default
+
+# 2) Reálné trasy: zdarma klíč na https://openrouteservice.org/dev/#/signup, uložit mimo git
+dotnet user-secrets set "Routing:OpenRouteService:ApiKey" "<klíč>" --project src/Trasy.Api
+```
+Bez kroku 1 zůstávají demo POI, bez kroku 2 se trasy generují offline (`SyntheticLoopRouteGenerator`). Pro aktualizaci dat stačí stáhnout nový extrakt a import spustit znovu.
+
+### 5.4 Testy a migrace
 ```bash
 dotnet test                                                      # vyžaduje běžící Docker (Testcontainers)
 dotnet ef migrations add <Name> --project src/Trasy.Api --output-dir Infrastructure/Persistence/Migrations
 ```
 
-### 5.4 Pozdější kontejnerizace API (připraveno)
+### 5.5 Pozdější kontejnerizace API (připraveno)
 Aplikace bere connection string z `ConnectionStrings__Default` a migrace/seed řídí přes `Database__ApplyMigrationsOnStartup` / `Database__SeedDemoData`. Stačí přidat Dockerfile a službu do `compose.yaml`, např.:
 ```yaml
   api:
@@ -208,7 +248,7 @@ Aplikace bere connection string z `ConnectionStrings__Default` a migrace/seed ř
     depends_on: { db: { condition: service_healthy } }
 ```
 
-### 5.5 Nastavení Git Hooků
+### 5.6 Nastavení Git Hooků
 Repozitář má předpřipravené hooky ve složce `.githooks`. Po naklonování repozitáře stačí jednorázově spustit:
 ```bash
 git config core.hooksPath .githooks

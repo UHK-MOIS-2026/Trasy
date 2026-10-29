@@ -26,6 +26,12 @@ internal sealed class AppExceptionHandler(IProblemDetailsService problemDetails)
                 Title = "Forbidden",
                 Detail = e.Message,
             },
+            ExternalServiceException e => new ProblemDetails
+            {
+                Status = e.IsTransient ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status502BadGateway,
+                Title = "External service error",
+                Detail = e.Message,
+            },
             _ => null,
         };
 

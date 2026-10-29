@@ -29,3 +29,6 @@ obj/
 *.user
 .vs/
 TestResults/
+
+# Downloaded OSM extracts
+data/

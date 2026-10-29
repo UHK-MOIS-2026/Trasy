@@ -14,7 +14,7 @@ builder.Services
     .AddIdentityModule()
     .AddPlacesModule()
     .AddCommunityModule()
-    .AddRoutePlanningModule();
+    .AddRoutePlanningModule(builder.Configuration);
 
 builder.Services.AddExceptionHandler<AppExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -40,6 +40,11 @@ builder.Services.AddSwaggerGen(o =>
 });
 
 var app = builder.Build();
+using (var scope = app.Services.CreateScope())
+{
+    app.Logger.LogInformation("Route generator: {Generator}",
+        scope.ServiceProvider.GetRequiredService<IRouteGenerator>().GetType().Name);
+}
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();

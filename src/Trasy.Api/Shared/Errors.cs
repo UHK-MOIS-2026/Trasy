@@ -7,6 +7,12 @@ public sealed class NotFoundException(string message) : Exception(message);
 
 public sealed class ForbiddenException(string message) : Exception(message);
 
+/// <summary>An external provider (routing, geocoding…) failed. Transient = worth retrying later (rate limit, outage).</summary>
+public sealed class ExternalServiceException(string message, bool isTransient = false) : Exception(message)
+{
+    public bool IsTransient { get; } = isTransient;
+}
+
 public sealed class DomainValidationException(IDictionary<string, string[]> errors)
     : Exception("One or more validation errors occurred.")
 {

@@ -10,6 +10,9 @@ namespace Trasy.Api.Modules.Community;
 public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
 {
     public const double PoiSearchRadiusMeters = 500;
+
+    /// <summary>Responses list at most this many (nearest) POIs; the total is returned as PoiCount.</summary>
+    public const int MaxPoisInResponse = 50;
     public const double MaxSearchRadiusKm = 100;
     public const int MaxPageSize = 100;
 
@@ -66,7 +69,9 @@ public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
                 RatingCount = r.Ratings.Count,
                 IsFavorite = r.Favorites.Any(f => f.UserId == viewerId),
                 MyRating = r.Ratings.Where(x => x.UserId == viewerId).Select(x => (int?)x.Value).FirstOrDefault(),
+                PoiCount = r.Pois.Count,
                 Pois = r.Pois.OrderBy(p => p.DistanceFromRouteMeters)
+                    .Take(MaxPoisInResponse)
                     .Select(p => new { p.Poi.Id, p.Poi.Name, p.Poi.Category, p.Poi.Location, p.DistanceFromRouteMeters })
                     .ToList(),
             })
@@ -89,6 +94,7 @@ public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
             GeoJsonLineString.From(route.Geometry),
             row.Pois.Select(p => new RoutePoiDto(
                 p.Id, p.Name, p.Category, GeoPoint.From(p.Location), Math.Round(p.DistanceFromRouteMeters))).ToList(),
+            row.PoiCount,
             row.AverageRating is { } avg ? Math.Round(avg, 2) : null,
             row.RatingCount,
             row.IsFavorite,

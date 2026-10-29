@@ -18,16 +18,20 @@ public static class DatabaseInitializer
     public static IServiceCollection AddPersistence(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<DatabaseOptions>(configuration.GetSection(DatabaseOptions.Section));
+        services.AddAppDbContext();
+        services.AddScoped<DemoDataSeeder>();
+        services.AddHealthChecks().AddDbContextCheck<AppDbContext>();
+        return services;
+    }
+
+    /// <summary>Registers only the DbContext; also used by tools (e.g. the OSM importer).</summary>
+    public static IServiceCollection AddAppDbContext(this IServiceCollection services) =>
         // Connection string is resolved lazily so tests / containers can override it (ConnectionStrings__Default).
         services.AddDbContext<AppDbContext>((sp, options) => options
             .UseNpgsql(
                 sp.GetRequiredService<IConfiguration>().GetConnectionString("Default"),
                 npgsql => npgsql.UseNetTopologySuite())
             .UseSnakeCaseNamingConvention());
-        services.AddScoped<DemoDataSeeder>();
-        services.AddHealthChecks().AddDbContextCheck<AppDbContext>();
-        return services;
-    }
 
     public static async Task InitializeDatabaseAsync(this WebApplication app)
     {
