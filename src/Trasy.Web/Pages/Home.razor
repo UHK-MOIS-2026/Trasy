@@ -1,83 +1,96 @@
 @page "/"
-@using System.Globalization
-@using Trasy.Web.Models
-@inject IHttpClientFactory HttpFactory
+@inject PlanState State
+@inject NavigationManager Nav
 
-<PageTitle>Trasy</PageTitle>
+<PageTitle>Výletník – zadání výletu</PageTitle>
 
-<h1>Trasy</h1>
+<div class="hero">
+    <LeafletMap Class="hero-map" Interactive="false" Zoom="11" />
+    <div class="hero-veil"></div>
 
-<p>Test připojení k backendu: veřejné trasy do 10 km od Hradce Králové.</p>
+    <div class="hero-content">
+        <span class="tag">⌖ Pěší výlety v okolí Hradce Králové</span>
+        <h1>Popište výlet.<br />Trasu najdeme spolu.</h1>
+        <p class="lead">
+            Napište, co chcete vidět a kolik máte času. Navrhneme několik okruhů,
+            vyberete si zastávky a hotovou trasu uvidíte na mapě.
+        </p>
 
-<button class="btn btn-primary" @onclick="LoadPublicRoutes" disabled="@loading">
-    @(loading ? "Načítám…" : "Načíst veřejné trasy")
-</button>
+        <section class="card prompt-card">
+            <label for="trip-description" class="card-label">Jaký výlet si představujete?</label>
+            <textarea id="trip-description" rows="3" @bind="State.Description"
+                      placeholder="Např. sobotní procházka lesem kolem rybníků, asi 3 hodiny, na konci kafe."></textarea>
+            <p class="wire-note">
+                ✎ Rozbor textu umělou inteligencí zatím v API není – text je jen poznámka.
+                Trasu určí upřesnění níže.
+            </p>
 
-@if (error is not null)
-{
-    <div class="alert alert-danger mt-3">@error</div>
-}
-else if (routes is not null)
-{
-    <p class="mt-3">Nalezeno tras: <strong>@routes.Count</strong></p>
-    @if (routes.Count > 0)
-    {
-        <table class="table table-sm">
-            <thead>
-                <tr><th>Název</th><th>Aktivita</th><th>Délka</th><th>Hodnocení</th><th>Autor</th></tr>
-            </thead>
-            <tbody>
-                @foreach (var r in routes)
+            <div class="refine">
+                <span class="muted small">Upřesnění:</span>
+                <label class="pill">
+                    Start:
+                    <select @bind="State.StartIndex">
+                        @for (var i = 0; i < PlanState.StartPlaces.Length; i++)
+                        {
+                            <option value="@i">@PlanState.StartPlaces[i].Name</option>
+                        }
+                    </select>
+                </label>
+                <span class="pill pill-dashed" title="API zatím generuje pouze okruhy">Typ: okruh</span>
+                <label class="pill">
+                    Náročnost:
+                    <select @bind="State.DifficultyIndex">
+                        @for (var i = 0; i < PlanState.Difficulties.Length; i++)
+                        {
+                            <option value="@i">@PlanState.Difficulties[i].Label (@PlanState.Difficulties[i].DistanceKm km)</option>
+                        }
+                    </select>
+                </label>
+            </div>
+
+            <div class="refine">
+                <span class="muted small">Co chci vidět:</span>
+                @foreach (var category in PlanState.Categories)
                 {
-                    <tr>
-                        <td>@(r.Name ?? "(bez názvu)")</td>
-                        <td>@r.ActivityType</td>
-                        <td>@((r.DistanceMeters / 1000).ToString("0.0")) km</td>
-                        <td>@(r.AverageRating is double avg ? $"{avg:0.0} ({r.RatingCount}×)" : "–")</td>
-                        <td>@r.OwnerName</td>
-                    </tr>
+                    var on = State.Preferences.Contains(category.Key);
+                    <button type="button" class="pill @(on ? "pill-on" : "pill-dashed")" aria-pressed="@on"
+                            @onclick="() => State.TogglePreference(category.Key)">
+                        @(on ? "✓ " : "+ ")@category.Label
+                    </button>
                 }
-            </tbody>
-        </table>
-    }
-}
+            </div>
+
+            <div class="card-footer">
+                <p class="muted small">Pěšky · okruh cca @State.Difficulty.DistanceKm km ze startu @State.Start.Name.</p>
+                <div class="actions">
+                    <button type="button" class="btn btn-outline" @onclick="Surprise">Překvapte mě</button>
+                    <button type="button" class="btn btn-primary" @onclick="Submit">Navrhnout trasy →</button>
+                </div>
+            </div>
+        </section>
+
+        <div class="inspirations">
+            <p class="muted small">Nebo začněte inspirací</p>
+            <div class="pill-row">
+                @foreach (var preset in PlanState.Presets)
+                {
+                    <button type="button" class="pill" @onclick="() => State.ApplyPreset(preset)">@preset.Title</button>
+                }
+            </div>
+        </div>
+    </div>
+</div>
 
 @code {
-    // Demo data are around Hradec Králové (README 6.2).
-    private const double Lat = 50.2092;
-    private const double Lon = 15.8328;
-
-    private List<RouteSummaryDto>? routes;
-    private string? error;
-    private bool loading;
-
-    private async Task LoadPublicRoutes()
+    private void Submit()
     {
-        loading = true;
-        error = null;
-        routes = null;
-        try
-        {
-            var api = HttpFactory.CreateClient("Api");
-            var url = string.Create(CultureInfo.InvariantCulture,
-                $"api/routes/public?lat={Lat}&lon={Lon}&radiusKm=10&sort=Rating");
-            var response = await api.GetAsync(url);
-            if (response.IsSuccessStatusCode)
-            {
-                routes = await response.Content.ReadFromJsonAsync<List<RouteSummaryDto>>() ?? [];
-            }
-            else
-            {
-                error = $"API vrátilo chybu {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}";
-            }
-        }
-        catch (HttpRequestException ex)
-        {
-            error = $"Backend není dostupný (běží docker compose?): {ex.Message}";
-        }
-        finally
-        {
-            loading = false;
-        }
+        State.Submit();
+        Nav.NavigateTo("navrhy");
+    }
+
+    private void Surprise()
+    {
+        State.ApplyPreset(PlanState.Presets[Random.Shared.Next(PlanState.Presets.Length)]);
+        Submit();
     }
 }

@@ -1,0 +1,66 @@
+@page "/ulozene"
+@inject IHttpClientFactory HttpFactory
+
+<PageTitle>Výletník – uložené trasy</PageTitle>
+
+<div class="page-narrow">
+    <h1>Uložené trasy</h1>
+
+    @if (loading)
+    {
+        <div class="card skeleton"><div class="sk sk-title"></div><div class="sk sk-line"></div></div>
+    }
+    else if (message is not null)
+    {
+        <div class="card wire-box">
+            <p>@message</p>
+            <a href="" class="btn btn-primary">Naplánovat výlet</a>
+        </div>
+    }
+    else if (routes is { Count: 0 })
+    {
+        <div class="card wire-box"><p>Zatím nemáte uložené žádné trasy.</p></div>
+    }
+    else if (routes is not null)
+    {
+        @foreach (var route in routes)
+        {
+            <article class="card route-card">
+                <header><TrailMark /><h3>@(route.Name ?? "Bez názvu")</h3></header>
+                <ul class="stats">
+                    <li>⇄ @Format.Km(route.DistanceMeters)</li>
+                    <li>◷ @Format.Duration(route.DurationSeconds)</li>
+                    <li>@(route.IsPublic ? "Veřejná" : "Soukromá")</li>
+                </ul>
+            </article>
+        }
+    }
+</div>
+
+@code {
+    private bool loading = true;
+    private string? message;
+    private List<RouteSummaryDto>? routes;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var response = await HttpFactory.CreateClient("Api").GetAsync("api/routes/mine");
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                message = "Uložené trasy uvidíte po přihlášení. Přihlášení ve Výletníku zatím chybí – připravujeme.";
+            else if (response.IsSuccessStatusCode)
+                routes = await response.Content.ReadFromJsonAsync<List<RouteSummaryDto>>();
+            else
+                message = $"Trasy se nepodařilo načíst (chyba {(int)response.StatusCode}).";
+        }
+        catch (HttpRequestException)
+        {
+            message = "Backend není dostupný. Běží docker compose (README 6.2)?";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}

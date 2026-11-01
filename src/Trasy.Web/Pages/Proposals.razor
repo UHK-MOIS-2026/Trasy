@@ -1,0 +1,181 @@
+@page "/navrhy"
+@inject PlanState State
+@inject IHttpClientFactory HttpFactory
+@inject NavigationManager Nav
+
+<PageTitle>Výletník – návrhy tras</PageTitle>
+
+<div class="split">
+    <aside class="panel">
+        <div class="summary">
+            <div class="summary-head">
+                <span class="eyebrow">Vaše zadání</span>
+                <a href="">✎ Upravit</a>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(State.Description))
+            {
+                <p class="summary-text">@State.Description</p>
+            }
+            <div class="pill-row">
+                <span class="chip">⚑ @State.Start.Name</span>
+                <span class="chip">@State.Difficulty.Label · cca @State.Difficulty.DistanceKm km</span>
+                @foreach (var key in State.Preferences)
+                {
+                    <span class="chip">@PlanState.CategoryLabel(key)</span>
+                }
+            </div>
+        </div>
+
+        @if (loading)
+        {
+            <div class="card progress-card">
+                <p><span class="spinner"></span> <strong>Hledám trasy…</strong></p>
+                <div class="progress-bar"><div></div></div>
+                <p class="muted small">Skládám okruhy a hledám zajímavá místa po cestě.</p>
+            </div>
+            @for (var i = 0; i < 3; i++)
+            {
+                <div class="card skeleton">
+                    <div class="sk sk-title"></div>
+                    <div class="sk sk-line"></div>
+                    <div class="sk sk-line short"></div>
+                </div>
+            }
+        }
+        else if (error is not null)
+        {
+            <div class="alert">@error</div>
+            <button type="button" class="btn btn-outline" @onclick="Generate">Zkusit znovu</button>
+        }
+        else if (State.Candidates is { } candidates)
+        {
+            <h2 class="panel-title">@candidates.Count návrhy tras <small>seřazeno podle shody se zadáním</small></h2>
+
+            @for (var i = 0; i < candidates.Count; i++)
+            {
+                var index = i;
+                var route = candidates[i];
+                var active = index == State.SelectedIndex;
+                <article class="card route-card @(active ? "active" : null)" @onclick="() => Select(index)">
+                    <header>
+                        <TrailMark Color="@Format.RouteColor(index)" />
+                        <h3>@Format.Letter(index) · @Format.RouteTitle(route)</h3>
+                        @if (route.Rank == 1)
+                        {
+                            <span class="badge">Nejlépe sedí</span>
+                        }
+                    </header>
+                    <ul class="stats">
+                        <li>⇄ @Format.Km(route.DistanceMeters)</li>
+                        <li>◷ @Format.Duration(route.DurationSeconds)</li>
+                        @if (route.ElevationGainMeters is double up)
+                        {
+                            <li>⛰ ↑@up.ToString("0") m</li>
+                        }
+                        <li>↻ Okruh</li>
+                    </ul>
+                    <p class="why"><strong>Po cestě:</strong> @Format.PoiPreview(route)</p>
+                    <footer>
+                        <span class="muted small">shoda @route.Score % · @route.PoiCount míst u trasy</span>
+                        @if (active)
+                        {
+                            <button type="button" class="btn btn-primary" @onclick="() => Nav.NavigateTo(StopsUrl)" @onclick:stopPropagation>Vybrat zastávky →</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-outline" @onclick="() => Choose(index)" @onclick:stopPropagation>Vybrat</button>
+                        }
+                    </footer>
+                </article>
+            }
+
+            <p class="muted small">Nic nesedí? <a href="">Upravte zadání</a> – třeba kratší a s vyhlídkou.</p>
+        }
+    </aside>
+
+    <section class="map-pane">
+        <LeafletMap Class="map-fill" Scene="scene" OnRouteClick="Select" />
+        @if (State.Candidates is { Count: > 0 } list)
+        {
+            <div class="map-legend">
+                <strong>Návrhy na mapě</strong>
+                @for (var i = 0; i < list.Count; i++)
+                {
+                    <div><TrailMark Color="@Format.RouteColor(i)" /> @Format.Letter(i) · @Format.Km(list[i].DistanceMeters)</div>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private const string StopsUrl = "zastavky";
+
+    private bool loading;
+    private string? error;
+    private MapScene? scene;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!State.Submitted)
+        {
+            Nav.NavigateTo("");
+            return;
+        }
+        if (State.Candidates is null) await Generate();
+        else BuildScene();
+    }
+
+    private async Task Generate()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var api = HttpFactory.CreateClient("Api");
+            var response = await api.PostAsJsonAsync("api/planning/generate", State.ToRequest());
+            if (response.IsSuccessStatusCode)
+            {
+                State.Candidates = await response.Content.ReadFromJsonAsync<List<RouteCandidateDto>>() ?? [];
+                if (State.Candidates.Count == 0) error = "Pro toto zadání se nepodařilo najít žádnou trasu. Zkuste jiný start nebo délku.";
+                BuildScene();
+            }
+            else
+            {
+                error = (int)response.StatusCode switch
+                {
+                    502 or 503 => "Služba pro výpočet tras je teď nedostupná. Zkuste to prosím za chvíli.",
+                    _ => $"Návrhy se nepodařilo načíst (chyba {(int)response.StatusCode}).",
+                };
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Backend není dostupný. Běží docker compose (README 6.2)?";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void Select(int index)
+    {
+        State.SelectRoute(index);
+        BuildScene();
+    }
+
+    private void Choose(int index)
+    {
+        State.SelectRoute(index);
+        Nav.NavigateTo(StopsUrl);
+    }
+
+    private void BuildScene()
+    {
+        if (State.Candidates is not { } candidates) return;
+        var routes = candidates.Select((c, i) => MapScenes.Route(c, i, i == State.SelectedIndex)).ToList();
+        var pois = (State.Selected?.Pois ?? []).Select(p => MapScenes.Poi(p, chosen: false)).ToList();
+        scene = new MapScene(State.Start.Point, routes, pois);
+    }
+}

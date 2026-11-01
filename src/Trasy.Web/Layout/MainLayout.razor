@@ -1,16 +1,44 @@
 ﻿@inherits LayoutComponentBase
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
+@implements IDisposable
+@inject NavigationManager Nav
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
-
-        <article class="content px-4">
-            @Body
-        </article>
+<div class="app">
+    <header class="topbar">
+        <a href="" class="brand">
+            <TrailMark />
+            <span><strong>Výletník</strong><small>pěšky po Hradecku</small></span>
+        </a>
+        <Stepper Current="@step" />
+        <a href="ulozene" class="btn btn-outline">Uložené trasy</a>
+    </header>
+    <main class="app-main">
+        @Body
     </main>
 </div>
+
+@code {
+    private int step;
+
+    protected override void OnInitialized()
+    {
+        UpdateStep();
+        Nav.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        UpdateStep();
+        StateHasChanged();
+    }
+
+    private void UpdateStep() => step = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0] switch
+    {
+        "" => 1,
+        "navrhy" => 2,
+        "zastavky" => 3,
+        "mapa" => 4,
+        _ => 0,
+    };
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+}
