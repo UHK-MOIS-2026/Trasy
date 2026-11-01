@@ -20,6 +20,7 @@ npm-debug.log*
 
 # Build & Dist
 dist/
+!src/Trasy.Web/wwwroot/lib/**/dist/
 build/
 *.egg-info/
 

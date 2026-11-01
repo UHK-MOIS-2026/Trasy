@@ -191,6 +191,11 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Před nasazením bezpečnostní hardening (ADR-021).
 
 ### Záznamy o postupu (Changelog)
+- **2026-11-01 (frontend – napojení na API)**:
+  - Založen `src/Trasy.Web` (Blazor WebAssembly standalone, .NET 9, dev server `http://localhost:5129`) a přidán do `Trasy.sln`.
+  - Napojení na backend dle 6.4: `wwwroot/appsettings.json` → `ApiBaseUrl`, `Services/CookieHandler.cs`, pojmenovaný `HttpClient` „Api“ v `Program.cs` (balíček `Microsoft.Extensions.Http` 9.0.x). DTO podle OpenAPI v `Models/` (`RouteSummaryDto`, `GeoPoint`).
+  - `Home.razor`: testovací tlačítko volá `GET /api/routes/public` kolem Hradce Králové a vypíše tabulku tras / chybu. Ověřeno: build bez varování, API vrací 200 s CORS hlavičkami pro origin `http://localhost:5129`.
+  - `.gitignore`: výjimka z pravidla `dist/` pro `src/Trasy.Web/wwwroot/lib/**/dist/` – jinak by se neverzoval Bootstrap a po klonu by chyběly styly.
 - **2026-10-29 (podpora macOS)**:
   - `postgis/postgis:17-3.5` je publikován jen pro `linux/amd64` (ověřeno manifestem) – na Apple Silicon by stažení selhalo. Doplněno `platform: linux/amd64` u služby `db` v `compose.yaml` a stejná platforma pro testovací kontejner (Testcontainers 4.4 → 4.16, který volbu platformy podporuje). API image je multi-arch, běží nativně.
   - Návod pro Mac (Rosetta) v sekci 6.1 a 6.9. Ověřeno na M-series Macu s Docker Desktop 29.2.1 (Docker hlásí architekturu `aarch64`): `./start-backend.sh` spustil službu `db` i `api` ve stavu `healthy`; `/health` vrátil `Healthy` a Swagger UI i OpenAPI vrátily HTTP 200.

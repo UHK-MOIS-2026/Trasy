@@ -1,0 +1,83 @@
+@page "/"
+@using System.Globalization
+@using Trasy.Web.Models
+@inject IHttpClientFactory HttpFactory
+
+<PageTitle>Trasy</PageTitle>
+
+<h1>Trasy</h1>
+
+<p>Test připojení k backendu: veřejné trasy do 10 km od Hradce Králové.</p>
+
+<button class="btn btn-primary" @onclick="LoadPublicRoutes" disabled="@loading">
+    @(loading ? "Načítám…" : "Načíst veřejné trasy")
+</button>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger mt-3">@error</div>
+}
+else if (routes is not null)
+{
+    <p class="mt-3">Nalezeno tras: <strong>@routes.Count</strong></p>
+    @if (routes.Count > 0)
+    {
+        <table class="table table-sm">
+            <thead>
+                <tr><th>Název</th><th>Aktivita</th><th>Délka</th><th>Hodnocení</th><th>Autor</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var r in routes)
+                {
+                    <tr>
+                        <td>@(r.Name ?? "(bez názvu)")</td>
+                        <td>@r.ActivityType</td>
+                        <td>@((r.DistanceMeters / 1000).ToString("0.0")) km</td>
+                        <td>@(r.AverageRating is double avg ? $"{avg:0.0} ({r.RatingCount}×)" : "–")</td>
+                        <td>@r.OwnerName</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    // Demo data are around Hradec Králové (README 6.2).
+    private const double Lat = 50.2092;
+    private const double Lon = 15.8328;
+
+    private List<RouteSummaryDto>? routes;
+    private string? error;
+    private bool loading;
+
+    private async Task LoadPublicRoutes()
+    {
+        loading = true;
+        error = null;
+        routes = null;
+        try
+        {
+            var api = HttpFactory.CreateClient("Api");
+            var url = string.Create(CultureInfo.InvariantCulture,
+                $"api/routes/public?lat={Lat}&lon={Lon}&radiusKm=10&sort=Rating");
+            var response = await api.GetAsync(url);
+            if (response.IsSuccessStatusCode)
+            {
+                routes = await response.Content.ReadFromJsonAsync<List<RouteSummaryDto>>() ?? [];
+            }
+            else
+            {
+                error = $"API vrátilo chybu {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}";
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            error = $"Backend není dostupný (běží docker compose?): {ex.Message}";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}
