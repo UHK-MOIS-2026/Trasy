@@ -4,7 +4,7 @@
 
 Pracovní název projektu: **Route Planner**
 
-Aplikace bude sloužit k plánování pěších a cyklistických výletů. Na rozdíl od klasické navigace, kde uživatel zadává bod A a bod B, uživatel zadá především:
+Aplikace bude sloužit k plánování pěších výletů. Na rozdíl od klasické navigace, kde uživatel zadává bod A a bod B, uživatel zadá především:
 
 - výchozí místo,
 - požadovanou délku trasy,
@@ -29,7 +29,7 @@ Pro první verzi bude rozsah omezen tak, aby bylo možné implementovat plně fu
 |---|---|
 | Mapa | Zobrazení interaktivní mapy |
 | Plánování | Generování okružních tras |
-| Aktivita | Pěší + cyklistika |
+| Aktivita | Pěší |
 | Parametry | Start + požadovaná vzdálenost |
 | POI | Zobrazení zajímavých míst v okolí trasy |
 | Výsledky | Několik alternativních tras |
@@ -996,4 +996,4 @@ Kterou trasu bych si měl vybrat?
 
 ## 19. Krátké představení projektu na konzultaci
 
-> Vyvíjíme SPA aplikaci pro generování pěších a cyklistických výletů. Uživatel nezadává nutně konkrétní cíl, ale například startovní bod a požadovanou vzdálenost. Backend pomocí routing služby nad OpenStreetMap vytvoří několik možných okruhů, doplní k nim zajímavá místa z OSM a naše logika varianty vyhodnotí a nabídne uživateli. Trasy budou vykreslené přímo v aplikaci. Registrovaní uživatelé si je mohou ukládat, zveřejňovat, přidávat do oblíbených a hodnotit veřejné trasy. Aplikaci bude možné ovládat také přirozeným jazykem. LLM přes náš vlastní MCP server zavolá stejné use cases jako standardní frontend, například generování trasy, její uložení nebo vyhledání komunitních tras. Technologicky počítáme s Blazor WebAssembly, ASP.NET Core, modulárním monolitem a PostgreSQL s PostGIS. Externě budeme používat OpenStreetMap, routing provider a případně počasí.
+> Vyvíjíme SPA aplikaci pro generování pěších výletů. Uživatel nezadává nutně konkrétní cíl, ale například startovní bod a požadovanou vzdálenost. Backend pomocí routing služby nad OpenStreetMap vytvoří několik možných okruhů, doplní k nim zajímavá místa z OSM a naše logika varianty vyhodnotí a nabídne uživateli. Trasy budou vykreslené přímo v aplikaci. Registrovaní uživatelé si je mohou ukládat, zveřejňovat, přidávat do oblíbených a hodnotit veřejné trasy. Aplikaci bude možné ovládat také přirozeným jazykem. LLM přes náš vlastní MCP server zavolá stejné use cases jako standardní frontend, například generování trasy, její uložení nebo vyhledání komunitních tras. Technologicky počítáme s Blazor WebAssembly, ASP.NET Core, modulárním monolitem a PostgreSQL s PostGIS. Externě budeme používat OpenStreetMap, routing provider a případně počasí.
