@@ -1,0 +1,94 @@
+@page "/mapa"
+@inject PlanState State
+@inject NavigationManager Nav
+
+<PageTitle>Výletník – trasa na mapě</PageTitle>
+
+@if (State.Selected is { } route)
+{
+    <div class="full-map">
+        <LeafletMap Class="map-fill" Scene="scene" />
+
+        <div class="card floating-card">
+            <header class="route-head">
+                <TrailMark Color="@Format.RouteColor(State.SelectedIndex)" />
+                <h2>@Format.RouteTitle(route)</h2>
+            </header>
+            <ul class="stats">
+                <li>⇄ @Format.Km(route.DistanceMeters)</li>
+                <li>◷ @Format.Duration(route.DurationSeconds)</li>
+                @if (route.ElevationGainMeters is double up)
+                {
+                    <li>⛰ ↑@up.ToString("0") m</li>
+                }
+                <li>↻ Okruh</li>
+            </ul>
+
+            <h3 class="eyebrow">Zastávky po cestě</h3>
+            @if (stops.Count == 0)
+            {
+                <p class="muted small">Žádné zastávky nevybrány. <a href="zastavky">Vybrat zastávky</a></p>
+            }
+            else
+            {
+                <ol class="stop-order">
+                    <li class="muted">⚑ Start: @State.Start.Name</li>
+                    @foreach (var stop in stops)
+                    {
+                        <li>@(stop.Name ?? "Bez názvu") <span class="chip">@PlanState.CategoryLabel(stop.Category)</span></li>
+                    }
+                    <li class="muted">⚑ Cíl: zpět na startu</li>
+                </ol>
+            }
+
+            <div class="panel-actions">
+                <button type="button" class="btn btn-primary" disabled title="Uložení vyžaduje přihlášení">Uložit trasu</button>
+                <a href="zastavky" class="btn btn-outline">Upravit zastávky</a>
+            </div>
+            <p class="wire-note">✎ Uložení (POST /api/routes) vyžaduje přihlášení – ve Výletníku zatím chybí.</p>
+            <a href="" class="small">+ Naplánovat nový výlet</a>
+        </div>
+    </div>
+}
+
+@code {
+    private MapScene? scene;
+    private List<RoutePoiDto> stops = [];
+
+    protected override void OnInitialized()
+    {
+        if (State.Selected is not { } route)
+        {
+            Nav.NavigateTo("");
+            return;
+        }
+        var coordinates = route.Geometry.Coordinates ?? [];
+        // Order the chosen stops as they come along the loop (nearest route vertex).
+        stops = (route.Pois ?? [])
+            .Where(p => State.ChosenStops.Contains(p.Id))
+            .OrderBy(p => NearestVertex(coordinates, p.Location))
+            .ToList();
+        scene = new MapScene(
+            State.Start.Point,
+            [MapScenes.Route(route, State.SelectedIndex, active: true)],
+            stops.Select(p => MapScenes.Poi(p, chosen: true)).ToList());
+    }
+
+    private static int NearestVertex(double[][] coordinates, GeoPoint point)
+    {
+        var best = 0;
+        var bestDistance = double.MaxValue;
+        for (var i = 0; i < coordinates.Length; i++)
+        {
+            var dLon = coordinates[i][0] - point.Lon;
+            var dLat = coordinates[i][1] - point.Lat;
+            var distance = dLon * dLon + dLat * dLat;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = i;
+            }
+        }
+        return best;
+    }
+}

@@ -170,6 +170,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 | **ADR-019** | 2026-10-29 | API kontejnerizováno hned (`Dockerfile` + služba `api` v `compose.yaml`) + startovací skripty s kontrolou prerekvizit | FE tým má minimum programátorských zkušeností a pracuje přes AI agenty – jeden příkaz / dvojklik je nejspolehlivější. Healthcheck přes bash `/dev/tcp` (runtime image nemá curl) umožňuje `docker compose up --wait`. | Compose běží v Development (Swagger, demo data, CORS localhost) – **není** produkční konfigurace. Backend vývojáři dál `docker compose up -d db` + `dotnet run`. |
 | **ADR-020** | 2026-10-29 | API kontrakt jako soubor `docs/openapi.json` hlídaný testem | Agenti FE pracují mnohem lépe s přesným kontraktem v repozitáři než s běžícím Swaggerem nebo odhadem. Test zabrání tichému rozjetí kontraktu a kódu. | Při změně API nutné přegenerovat (příkaz v sekci 2.4). |
 | **ADR-021** | 2026-10-29 | Bezpečnostní hardening **odložen** do přípravy nasazení | Pro lokální vývoj a demo nepotřebné; nic z toho neblokuje FE. Odložení nezvyšuje pracnost – jde o konfiguraci, ne o změnu architektury. | Před nasazením: HTTPS/HSTS (nebo TLS na reverse proxy), rate limiting `/api/auth/*`, politika hesel (délka ≥ 10), produkční konfigurace compose (ne Development, tajná hesla), případně potvrzení e-mailu a obecné odpovědi proti zjišťování existence účtů. |
+| **ADR-022** | 2026-11-01 | Frontend „Výletník“: průvodce o 4 krocích (Zadání → Návrhy tras → Co chci vidět → Trasa na mapě) podle návrhu UI „Plánovač výletů“, s nádechem drátového modelu; Leaflet 1.9.4 z CDN (unpkg, SRI) přes JS modul `wwwroot/js/map.js` | Odpovídá schválenému návrhu UI; drátěné prvky (čárkované obrysy, poznámky ✎) vizuálně odlišují, co API zatím neumí. Leaflet z CDN = žádný NuGet wrapper, minimální interop (`init`/`render`/`dispose`). | Volný text zadání je zatím jen poznámka (AI rozbor v API chybí), start z předvoleb (chybí geocoding), zastávky nemění tvar trasy, ukládání čeká na přihlášení. Bez internetu se nenačte Leaflet ani dlaždice. |
 
 ---
 
@@ -191,6 +192,17 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Před nasazením bezpečnostní hardening (ADR-021).
 
 ### Záznamy o postupu (Changelog)
+- **2026-11-01 (frontend – Výletník, první návrh UI)**:
+  - Šablona Blazoru nahrazena aplikací **Výletník** (ADR-022): horní lišta s logem (turistická značka), krokovým ukazatelem a „Uložené trasy“; odstraněny `Counter`, `Weather`, `NavMenu`, Bootstrap se už nenačítá.
+  - Stránky: `/` Zadání (popis, start, náročnost 6/10/15 km, kategorie POI, inspirace, „Překvapte mě“), `/navrhy` (volá `POST /api/planning/generate`, karty A/B/C v barvách turistických značek, mapa se všemi okruhy, klik na trasu = výběr), `/zastavky` (výběr POI u trasy), `/mapa` (trasa a zastávky seřazené podél okruhu), `/ulozene` (`GET /api/routes/mine`, bez přihlášení vysvětlí 401).
+  - Komponenty `LeafletMap`, `Stepper`, `TrailMark`; stav průvodce ve službě `PlanState`; styly v `wwwroot/css/app.css`. Testovací tlačítko z předchozího kroku nahrazeno skutečným tokem.
+  - Ověřeno: build bez varování, dev server servíruje všechny soubory, generování vrací 200 pro všechny 4 předvolené starty (POI jsou v demo datech hlavně kolem centra HK).
+  - Poučení: po změně balíčků/souborů je nutné restartovat `dotnet run`, jinak se aplikace zasekne na 97 % načítání (dev server servíruje starý seznam souborů).
+- **2026-11-01 (frontend – napojení na API)**:
+  - Založen `src/Trasy.Web` (Blazor WebAssembly standalone, .NET 9, dev server `http://localhost:5129`) a přidán do `Trasy.sln`.
+  - Napojení na backend dle 6.4: `wwwroot/appsettings.json` → `ApiBaseUrl`, `Services/CookieHandler.cs`, pojmenovaný `HttpClient` „Api“ v `Program.cs` (balíček `Microsoft.Extensions.Http` 9.0.x). DTO podle OpenAPI v `Models/` (`RouteSummaryDto`, `GeoPoint`).
+  - `Home.razor`: testovací tlačítko volá `GET /api/routes/public` kolem Hradce Králové a vypíše tabulku tras / chybu. Ověřeno: build bez varování, API vrací 200 s CORS hlavičkami pro origin `http://localhost:5129`.
+  - `.gitignore`: výjimka z pravidla `dist/` pro `src/Trasy.Web/wwwroot/lib/**/dist/` – jinak by se neverzoval Bootstrap a po klonu by chyběly styly.
 - **2026-10-29 (podpora macOS)**:
   - `postgis/postgis:17-3.5` je publikován jen pro `linux/amd64` (ověřeno manifestem) – na Apple Silicon by stažení selhalo. Doplněno `platform: linux/amd64` u služby `db` v `compose.yaml` a stejná platforma pro testovací kontejner (Testcontainers 4.4 → 4.16, který volbu platformy podporuje). API image je multi-arch, běží nativně.
   - Návod pro Mac (Rosetta) v sekci 6.1 a 6.9. Ověřeno na M-series Macu s Docker Desktop 29.2.1 (Docker hlásí architekturu `aarch64`): `./start-backend.sh` spustil službu `db` i `api` ve stavu `healthy`; `/health` vrátil `Healthy` a Swagger UI i OpenAPI vrátily HTTP 200.
@@ -380,6 +392,7 @@ Všechny chyby mají formát ProblemDetails: `{ "status", "title", "detail" }`, 
 | Skript hlásí obsazený port 5073 nebo 5433 | Jiný program ho používá (např. `dotnet run` API). Zastavte ho, nebo `docker ps` a zastavte cizí kontejner. |
 | V prohlížeči „CORS error“ / „Failed to fetch“ | Běží backend? Volá FE přesně `http://localhost:5073`? Má request `CookieHandler`? FE musí běžet na `localhost` (ne IP adrese). |
 | Po přihlášení `401` | Chybí `?useCookies=true` u loginu nebo `CookieHandler` u requestu. |
+| Frontend se zasekne na „97 %“ načítání | Dev server běží se starým buildem. Zastavte `dotnet run` (Ctrl+C), spusťte znovu a v prohlížeči dejte Ctrl+F5. |
 | Divná / stará data | `docker compose down -v` a znovu `start-backend`. |
 | Mac: DB nenaběhne, hláška o `platform` / `amd64` / `exec format error` | Zapněte Rosetta emulaci (6.1) a restartujte Docker Desktop. |
 | Commit odmítnut hláškou o README | Přidejte do README (sekce 4, Changelog) řádek o změně a `git add README.md`. Commit zprávy **anglicky**. |
