@@ -1,0 +1,90 @@
+@page "/zastavky"
+@inject PlanState State
+@inject NavigationManager Nav
+
+<PageTitle>Výletník – co chci vidět</PageTitle>
+
+@if (State.Selected is { } route)
+{
+    <div class="split">
+        <aside class="panel">
+            <a href="navrhy" class="back-link">← Zpět na návrhy</a>
+            <div class="card route-card active">
+                <header>
+                    <TrailMark Color="@Format.RouteColor(State.SelectedIndex)" />
+                    <h3>@Format.Letter(State.SelectedIndex) · @Format.RouteTitle(route)</h3>
+                </header>
+                <ul class="stats">
+                    <li>⇄ @Format.Km(route.DistanceMeters)</li>
+                    <li>◷ @Format.Duration(route.DurationSeconds)</li>
+                    <li>↻ Okruh</li>
+                </ul>
+            </div>
+
+            <h2 class="panel-title">Co chci po cestě vidět <small>@State.ChosenStops.Count z @Pois.Count vybráno</small></h2>
+            <p class="wire-note">
+                ✎ Zastávky zatím tvar trasy nemění – jsou to místa u okruhu, která si chcete projít.
+                Přepočet trasy přes zastávky API zatím neumí.
+            </p>
+
+            @if (Pois.Count == 0)
+            {
+                <p class="muted">U této trasy nejsou v datech žádná zajímavá místa.</p>
+            }
+            <ul class="stop-list">
+                @foreach (var poi in Pois)
+                {
+                    var chosen = State.ChosenStops.Contains(poi.Id);
+                    <li class="@(chosen ? "chosen" : null)">
+                        <label>
+                            <input type="checkbox" checked="@chosen" @onchange="() => Toggle(poi.Id)" />
+                            <span class="stop-name">@(poi.Name ?? "Bez názvu")</span>
+                            <span class="chip">@PlanState.CategoryLabel(poi.Category)</span>
+                            <span class="muted small">@poi.DistanceFromRouteMeters.ToString("0") m od trasy</span>
+                        </label>
+                    </li>
+                }
+            </ul>
+
+            <div class="panel-actions">
+                <button type="button" class="btn btn-primary" @onclick='() => Nav.NavigateTo("mapa")'>Zobrazit trasu na mapě →</button>
+            </div>
+        </aside>
+
+        <section class="map-pane">
+            <LeafletMap Class="map-fill" Scene="scene" />
+        </section>
+    </div>
+}
+
+@code {
+    private MapScene? scene;
+
+    private List<RoutePoiDto> Pois => State.Selected?.Pois ?? [];
+
+    protected override void OnInitialized()
+    {
+        if (State.Selected is null)
+        {
+            Nav.NavigateTo("");
+            return;
+        }
+        BuildScene(fit: true);
+    }
+
+    private void Toggle(Guid id)
+    {
+        if (!State.ChosenStops.Remove(id)) State.ChosenStops.Add(id);
+        BuildScene(fit: false);
+    }
+
+    private void BuildScene(bool fit)
+    {
+        var route = State.Selected!;
+        scene = new MapScene(
+            State.Start.Point,
+            [MapScenes.Route(route, State.SelectedIndex, active: true)],
+            Pois.Select(p => MapScenes.Poi(p, State.ChosenStops.Contains(p.Id))).ToList(),
+            fit);
+    }
+}

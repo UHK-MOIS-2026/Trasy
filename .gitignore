@@ -20,5 +20,19 @@ npm-debug.log*
 
 # Build & Dist
 dist/
+!src/Trasy.Web/wwwroot/lib/**/dist/
 build/
 *.egg-info/
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+
+# Downloaded OSM extracts
+data/
+
+# Local secrets for docker compose
+.env

@@ -1,0 +1,51 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div @ref="element" class="@Class"></div>
+
+@code {
+    private ElementReference element;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<LeafletMap>? self;
+    private MapScene? drawn;
+
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public bool Interactive { get; set; } = true;
+    [Parameter] public int Zoom { get; set; } = 12;
+    [Parameter] public MapScene? Scene { get; set; }
+    [Parameter] public EventCallback<int> OnRouteClick { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/map.js");
+            self = DotNetObjectReference.Create(this);
+            // Initial view: Hradec Králové; a scene with Fit = true zooms to its routes.
+            await module.InvokeVoidAsync("init", element, 50.2092, 15.8328, Zoom, Interactive, self);
+        }
+        // Redraw only when the page hands over a new scene instance.
+        if (module is not null && Scene is not null && !ReferenceEquals(Scene, drawn))
+        {
+            drawn = Scene;
+            await module.InvokeVoidAsync("render", element, Scene);
+        }
+    }
+
+    [JSInvokable]
+    public Task RouteClicked(int index) => OnRouteClick.InvokeAsync(index);
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (module is not null)
+            {
+                await module.InvokeVoidAsync("dispose", element);
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        self?.Dispose();
+    }
+}

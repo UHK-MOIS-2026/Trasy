@@ -1,0 +1,17 @@
+<ol class="stepper" aria-label="Postup">
+    @for (var i = 0; i < Steps.Length; i++)
+    {
+        var n = i + 1;
+        <li class="@(n < Current ? "done" : n == Current ? "current" : null)" aria-current="@(n == Current ? "step" : null)">
+            <span class="dot">@(n < Current ? "✓" : n.ToString())</span>
+            <span class="label">@Steps[i]</span>
+        </li>
+    }
+</ol>
+
+@code {
+    private static readonly string[] Steps = ["Zadání", "Návrhy tras", "Co chci vidět", "Trasa na mapě"];
+
+    /// <summary>1–4, or 0 when the page is not part of the wizard.</summary>
+    [Parameter] public int Current { get; set; }
+}

@@ -1,0 +1,58 @@
+# Trasy local environment: PostgreSQL + PostGIS and the API.
+#
+#   Everything (frontend developers):  docker compose up -d --build --wait   → API on http://localhost:5073
+#   DB only (backend developers):      docker compose up -d --wait db        → then `dotnet run` the API on the host
+#   Stop:                              docker compose down
+#   Reset all data:                    docker compose down -v
+#
+# Optional settings (e.g. ORS_API_KEY) are read from a .env file next to this one – see .env.example.
+name: trasy
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    # The image is published for amd64 only; Apple Silicon Macs run it via emulation (Rosetta) instead of failing.
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: trasy
+      POSTGRES_USER: trasy
+      POSTGRES_PASSWORD: trasy
+    ports:
+      # Host port 5433 avoids clashes with a locally installed PostgreSQL or other projects on 5432.
+      - "5433:5432"
+    volumes:
+      - trasy-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trasy -d trasy"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: src/Trasy.Api/Dockerfile
+    environment:
+      # Development = Swagger UI, demo data, CORS for any http://localhost:<port> frontend.
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Default: Host=db;Port=5432;Database=trasy;Username=trasy;Password=trasy
+      Routing__OpenRouteService__ApiKey: ${ORS_API_KEY:-}
+    ports:
+      - "5073:8080"
+    volumes:
+      - trasy-keys:/keys
+    restart: on-failure:3
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # The runtime image has no curl; bash can speak HTTP over /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+volumes:
+  trasy-db:
+  trasy-keys:
