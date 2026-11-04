@@ -5,6 +5,7 @@ using Trasy.Api.Modules.Community;
 using Trasy.Api.Modules.Identity;
 using Trasy.Api.Modules.Places;
 using Trasy.Api.Modules.RoutePlanning;
+using Trasy.Api.Modules.Ai;
 using Trasy.Api.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,7 +15,8 @@ builder.Services
     .AddIdentityModule()
     .AddPlacesModule()
     .AddCommunityModule()
-    .AddRoutePlanningModule(builder.Configuration);
+    .AddRoutePlanningModule(builder.Configuration)
+    .AddAiModule(builder.Configuration);
 
 builder.Services
     .AddFrontendCors(builder.Configuration)
@@ -76,6 +78,7 @@ app.MapHealthChecks("/health");
 app.MapIdentityEndpoints();
 app.MapCommunityEndpoints();
 app.MapRoutePlanningEndpoints();
+app.MapAiEndpoints();
 
 app.Run();
 

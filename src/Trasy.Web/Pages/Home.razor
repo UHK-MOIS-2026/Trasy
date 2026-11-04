@@ -9,24 +9,34 @@
     <div class="hero-veil"></div>
 
     <div class="hero-content">
-        <span class="tag">⌖ Pěší výlety v okolí Hradce Králové</span>
+        <span class="tag">⌖ Výlety v okolí Hradce Králové</span>
         <h1>Popište výlet.<br />Trasu najdeme spolu.</h1>
         <p class="lead">
-            Napište, co chcete vidět a kolik máte času. Navrhneme několik okruhů,
+            Napište, zda půjdete pěšky nebo na kole, délku a co chcete vidět. Navrhneme několik okruhů,
             vyberete si zastávky a hotovou trasu uvidíte na mapě.
         </p>
 
-        <section class="card prompt-card">
-            <label for="trip-description" class="card-label">Jaký výlet si představujete?</label>
-            <textarea id="trip-description" rows="3" @bind="State.Description"
-                      placeholder="Např. sobotní procházka lesem kolem rybníků, asi 3 hodiny, na konci kafe."></textarea>
-            <p class="wire-note">
-                ✎ Rozbor textu umělou inteligencí zatím v API není – text je jen poznámka.
-                Trasu určí upřesnění níže.
-            </p>
+        <form class="card prompt-card" @onsubmit="Submit" @onsubmit:preventDefault>
+            <div class="pill-row planning-mode" role="group" aria-label="Způsob plánování">
+                <button type="button" class="pill @(State.UseAi ? "pill-on" : null)" aria-pressed="@State.UseAi"
+                        @onclick="() => State.UseAi = true">Zadat pomocí AI</button>
+                <button type="button" class="pill @(!State.UseAi ? "pill-on" : null)" aria-pressed="@(!State.UseAi)"
+                        @onclick="() => State.UseAi = false">Vybrat ručně</button>
+            </div>
+            @if (State.UseAi)
+            {
+                <label for="trip-description" class="card-label">Jaký výlet si představujete?</label>
+                <textarea id="trip-description" rows="3" @bind="State.Description" @bind:event="oninput" required maxlength="2000"
+                          aria-describedby="prompt-help"
+                          placeholder="Např. chci pěší okruh 10 km, preferuji přírodu, rybníky a kavárnu."></textarea>
+                <p id="prompt-help" class="muted small">Uveďte aktivitu a délku v kilometrech. Pokud něco chybí, požádáme o doplnění.</p>
+                @if (formError is not null)
+                {
+                    <p class="alert" role="alert">@formError</p>
+                }
+            }
 
             <div class="refine">
-                <span class="muted small">Upřesnění:</span>
                 <label class="pill">
                     Start:
                     <select @bind="State.StartIndex">
@@ -36,38 +46,45 @@
                         }
                     </select>
                 </label>
-                <span class="pill pill-dashed" title="API zatím generuje pouze okruhy">Typ: okruh</span>
-                <label class="pill">
-                    Náročnost:
-                    <select @bind="State.DifficultyIndex">
-                        @for (var i = 0; i < PlanState.Difficulties.Length; i++)
-                        {
-                            <option value="@i">@PlanState.Difficulties[i].Label (@PlanState.Difficulties[i].DistanceKm km)</option>
-                        }
-                    </select>
-                </label>
-            </div>
-
-            <div class="refine">
-                <span class="muted small">Co chci vidět:</span>
-                @foreach (var category in PlanState.Categories)
+                <span class="pill pill-dashed">Typ: okruh</span>
+                @if (!State.UseAi)
                 {
-                    var on = State.Preferences.Contains(category.Key);
-                    <button type="button" class="pill @(on ? "pill-on" : "pill-dashed")" aria-pressed="@on"
-                            @onclick="() => State.TogglePreference(category.Key)">
-                        @(on ? "✓ " : "+ ")@category.Label
-                    </button>
+                    <label class="pill">
+                        Náročnost:
+                        <select @bind="State.DifficultyIndex">
+                            @for (var i = 0; i < PlanState.Difficulties.Length; i++)
+                            {
+                                <option value="@i">@PlanState.Difficulties[i].Label (@PlanState.Difficulties[i].DistanceKm km)</option>
+                            }
+                        </select>
+                    </label>
                 }
             </div>
+            <p class="muted small">Výchozí místo vždy určuje výběr Start. Název místa v textu jej nezmění.</p>
+
+            @if (!State.UseAi)
+            {
+                <div class="refine">
+                    <span class="muted small">Co chci vidět:</span>
+                    @foreach (var category in PlanState.Categories)
+                    {
+                        var on = State.Preferences.Contains(category.Key);
+                        <button type="button" class="pill @(on ? "pill-on" : "pill-dashed")" aria-pressed="@on"
+                                @onclick="() => State.TogglePreference(category.Key)">
+                            @(on ? "✓ " : "+ ")@category.Label
+                        </button>
+                    }
+                </div>
+            }
 
             <div class="card-footer">
-                <p class="muted small">Pěšky · okruh cca @State.Difficulty.DistanceKm km ze startu @State.Start.Name.</p>
+                <p class="muted small">@(State.UseAi ? $"Parametry podle textu · start {State.Start.Name}." : $"Pěšky · okruh cca {State.Difficulty.DistanceKm} km ze startu {State.Start.Name}.")</p>
                 <div class="actions">
                     <button type="button" class="btn btn-outline" @onclick="Surprise">Překvapte mě</button>
-                    <button type="button" class="btn btn-primary" @onclick="Submit">Navrhnout trasy →</button>
+                    <button type="submit" class="btn btn-primary">Navrhnout trasy →</button>
                 </div>
             </div>
-        </section>
+        </form>
 
         <div class="inspirations">
             <p class="muted small">Nebo začněte inspirací</p>
@@ -82,8 +99,16 @@
 </div>
 
 @code {
+    private string? formError;
+
     private void Submit()
     {
+        if (State.UseAi && string.IsNullOrWhiteSpace(State.Description))
+        {
+            formError = "Napište popis výletu, nebo zvolte ruční plánování.";
+            return;
+        }
+        formError = null;
         State.Submit();
         Nav.NavigateTo("navrhy");
     }

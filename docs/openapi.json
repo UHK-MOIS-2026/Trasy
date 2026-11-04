@@ -6,6 +6,37 @@
     "version": "v1"
   },
   "paths": {
+    "/api/ai/plan": {
+      "post": {
+        "tags": [
+          "AI planning"
+        ],
+        "summary": "Plan a trip from Czech text using a local LLM and MCP",
+        "description": "Prompt up to 2000 characters; activity and distance must be explicit. Start coordinates and alternative count come only from the form. NeedsClarification never includes route candidates.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiPlanResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/register": {
       "post": {
         "tags": [
@@ -168,16 +199,6 @@
         "responses": {
           "200": {
             "description": "OK"
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
           }
         }
       }
@@ -854,6 +875,53 @@
         "enum": [
           "Hiking",
           "Cycling"
+        ],
+        "type": "string"
+      },
+      "AiPlanRequest": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "nullable": true
+          },
+          "start": {
+            "$ref": "#/components/schemas/GeoPoint"
+          },
+          "alternatives": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AiPlanResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/AiPlanStatus"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/GenerateRoutesRequest"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteCandidateDto"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "AiPlanStatus": {
+        "enum": [
+          "Ready",
+          "NeedsClarification"
         ],
         "type": "string"
       },

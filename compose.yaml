@@ -37,6 +37,11 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Default: Host=db;Port=5432;Database=trasy;Username=trasy;Password=trasy
       Routing__OpenRouteService__ApiKey: ${ORS_API_KEY:-}
+      # Ollama runs natively on the host to use Apple Silicon GPU acceleration.
+      Ai__Ollama__BaseUrl: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      Ai__Ollama__Model: ${OLLAMA_MODEL:-qwen3:8b}
+      # MCP calls stay inside this API container.
+      Ai__McpEndpoint: http://localhost:8080/mcp
     ports:
       - "5073:8080"
     volumes:

@@ -32,18 +32,27 @@ public class PlanState
 
     public static readonly TripPreset[] Presets =
     [
-        new("Lesy a rybníky na půl dne", "Procházka Hradeckými lesy kolem rybníků, na konci kafe.", 1, 1, ["nature", "water", "food"]),
-        new("Bojiště 1866 na Chlumu", "Místa bitvy u Hradce Králové a výhled z Chlumu.", 2, 1, ["historic", "viewpoint"]),
-        new("Podél Labe a Orlice", "Nenáročně podél řek, vhodné i s kočárkem.", 0, 0, ["water", "nature"]),
-        new("Za kulturou do centra", "Krátký okruh centrem s památkami a kavárnou.", 0, 0, ["culture", "historic", "food"]),
+        new("Lesy a rybníky na půl dne", "Chci pěší okruh dlouhý 10 km. Preferuji přírodu, rybníky a občerstvení.", 1, 1, ["nature", "water", "food"]),
+        new("Bojiště 1866 na Chlumu", "Chci pěší okruh dlouhý 10 km. Zajímají mě historická místa a vyhlídky.", 2, 1, ["historic", "viewpoint"]),
+        new("Podél Labe a Orlice", "Chci pěší okruh dlouhý 6 km. Preferuji vodu a přírodu.", 0, 0, ["water", "nature"]),
+        new("Za kulturou do centra", "Chci pěší okruh dlouhý 6 km. Preferuji kulturu, památky a kavárny.", 0, 0, ["culture", "historic", "food"]),
     ];
 
     public string Description { get; set; } = "";
+    public bool UseAi { get; set; } = true;
     public int StartIndex { get; set; }
     public int DifficultyIndex { get; set; }
     public HashSet<string> Preferences { get; } = ["nature", "water"];
 
     public bool Submitted { get; private set; }
+    public int Revision { get; private set; }
+    public bool SubmittedWithAi { get; private set; }
+    public string SubmittedPrompt { get; private set; } = "";
+    public StartPlace PlannedStart { get; private set; } = StartPlaces[0];
+    public GenerateRoutesRequest? EffectiveParameters { get; private set; }
+    public string? AiMessage { get; private set; }
+    public string? Clarification { get; private set; }
+    private GenerateRoutesRequest? submittedManualRequest;
     public List<RouteCandidateDto>? Candidates { get; set; }
     public int SelectedIndex { get; private set; }
     public HashSet<Guid> ChosenStops { get; } = [];
@@ -71,17 +80,56 @@ public class PlanState
     public void Submit()
     {
         Submitted = true;
+        Revision++;
+        SubmittedWithAi = UseAi;
+        SubmittedPrompt = Description.Trim();
+        PlannedStart = Start;
+        submittedManualRequest = new(Start.Point, "Hiking", Difficulty.DistanceKm, [.. Preferences], Alternatives: 3);
+        ClearResults();
+    }
+
+    public void ClearResults()
+    {
         Candidates = null;
+        EffectiveParameters = null;
+        AiMessage = null;
+        Clarification = null;
         SelectedIndex = 0;
         ChosenStops.Clear();
     }
 
+    public void SetResults(GenerateRoutesRequest parameters, List<RouteCandidateDto> candidates, string? message = null)
+    {
+        EffectiveParameters = parameters;
+        Candidates = candidates;
+        AiMessage = message;
+        Clarification = null;
+        SelectedIndex = 0;
+        ChosenStops.Clear();
+    }
+
+    public void RequestClarification(string message)
+    {
+        ClearResults();
+        Clarification = message;
+    }
+
+    public void ResubmitPrompt(string prompt)
+    {
+        var start = PlannedStart;
+        Description = prompt;
+        UseAi = true;
+        Submit();
+        PlannedStart = start;
+    }
+
     public void SelectRoute(int index)
     {
+        if (Candidates is null || index < 0 || index >= Candidates.Count) return;
         if (index != SelectedIndex) ChosenStops.Clear();
         SelectedIndex = index;
     }
 
     public GenerateRoutesRequest ToRequest() =>
-        new(Start.Point, "Hiking", Difficulty.DistanceKm, [.. Preferences], Alternatives: 3);
+        submittedManualRequest ?? new(Start.Point, "Hiking", Difficulty.DistanceKm, [.. Preferences], Alternatives: 3);
 }

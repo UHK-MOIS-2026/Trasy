@@ -199,7 +199,7 @@ a { color: var(--green); }
 
 .prompt-card { text-align: left; }
 .card-label { display: block; margin-bottom: .5rem; font-weight: 600; font-size: .9rem; }
-.prompt-card textarea {
+.prompt-card textarea, .clarification-card textarea {
     width: 100%;
     padding: .8rem 1rem;
     border: 1.5px solid var(--green);
@@ -208,6 +208,10 @@ a { color: var(--green); }
     font: inherit;
     resize: vertical;
 }
+.planning-mode { margin-bottom: 1rem; }
+.clarification-card h2 { font-size: 1.1rem; margin-bottom: .7rem; }
+.clarification-card textarea { margin: .4rem 0 .7rem; }
+.clarification-card .btn { white-space: normal; }
 .refine { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .7rem; }
 .card-footer {
     display: flex;

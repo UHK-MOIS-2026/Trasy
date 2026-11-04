@@ -1,4 +1,5 @@
 @page "/navrhy"
+@implements IDisposable
 @inject PlanState State
 @inject IHttpClientFactory HttpFactory
 @inject NavigationManager Nav
@@ -12,26 +13,34 @@
                 <span class="eyebrow">Vaše zadání</span>
                 <a href="">✎ Upravit</a>
             </div>
-            @if (!string.IsNullOrWhiteSpace(State.Description))
+            @if (State.SubmittedWithAi)
             {
-                <p class="summary-text">@State.Description</p>
+                <p class="summary-text">@State.SubmittedPrompt</p>
             }
             <div class="pill-row">
-                <span class="chip">⚑ @State.Start.Name</span>
-                <span class="chip">@State.Difficulty.Label · cca @State.Difficulty.DistanceKm km</span>
-                @foreach (var key in State.Preferences)
+                <span class="chip">⚑ @State.PlannedStart.Name</span>
+                @if (State.EffectiveParameters is { } parameters)
                 {
-                    <span class="chip">@PlanState.CategoryLabel(key)</span>
+                    <span class="chip">@Format.Activity(parameters.ActivityType) · cíl @Format.Km(parameters.DistanceKm * 1000)</span>
+                    @foreach (var key in parameters.Preferences ?? [])
+                    {
+                        <span class="chip">@PlanState.CategoryLabel(key)</span>
+                    }
                 }
             </div>
+            @if (!string.IsNullOrWhiteSpace(State.AiMessage))
+            {
+                <p class="muted small">@State.AiMessage</p>
+            }
         </div>
 
         @if (loading)
         {
-            <div class="card progress-card">
-                <p><span class="spinner"></span> <strong>Hledám trasy…</strong></p>
+            <div class="card progress-card" role="status" aria-live="polite">
+                <p><span class="spinner"></span> <strong>@(State.SubmittedWithAi ? "Zpracovávám zadání a hledám trasy…" : "Hledám trasy…")</strong></p>
                 <div class="progress-bar"><div></div></div>
-                <p class="muted small">Skládám okruhy a hledám zajímavá místa po cestě.</p>
+                <p class="muted small">@(State.SubmittedWithAi ? "První spuštění AI může trvat až několik minut. Pak připravíme okruhy a zajímavá místa." : "Skládám okruhy a hledám zajímavá místa po cestě.")</p>
+                <button type="button" class="btn btn-outline" @onclick="CancelGeneration">Zrušit hledání</button>
             </div>
             @for (var i = 0; i < 3; i++)
             {
@@ -42,10 +51,28 @@
                 </div>
             }
         }
+        else if (State.Clarification is { } question)
+        {
+            <form class="card clarification-card" @onsubmit="ResubmitPrompt" @onsubmit:preventDefault>
+                <h2>Upřesněte zadání</h2>
+                <p role="status">@question</p>
+                <label for="clarified-prompt" class="card-label">Doplňte původní popis výletu</label>
+                <textarea id="clarified-prompt" rows="5" @bind="clarifiedPrompt" @bind:event="oninput" required maxlength="2000"
+                          aria-describedby="clarification-help"></textarea>
+                <p id="clarification-help" class="muted small">Uveďte celé zadání včetně aktivity a délky v km. Start zůstává @State.PlannedStart.Name.</p>
+                @if (clarificationError is not null)
+                {
+                    <p class="alert" role="alert">@clarificationError</p>
+                }
+                <button type="submit" class="btn btn-primary">Zpracovat doplněné zadání →</button>
+                <a href="" class="back-link">Změnit start nebo způsob plánování</a>
+            </form>
+        }
         else if (error is not null)
         {
-            <div class="alert">@error</div>
+            <div class="alert" role="alert">@error</div>
             <button type="button" class="btn btn-outline" @onclick="Generate">Zkusit znovu</button>
+            <a href="" class="back-link">Upravit zadání nebo vybrat trasu ručně</a>
         }
         else if (State.Candidates is { } candidates)
         {
@@ -66,6 +93,7 @@
                         }
                     </header>
                     <ul class="stats">
+                        <li>@Format.Activity(route.ActivityType)</li>
                         <li>⇄ @Format.Km(route.DistanceMeters)</li>
                         <li>◷ @Format.Duration(route.DurationSeconds)</li>
                         @if (route.ElevationGainMeters is double up)
@@ -112,7 +140,12 @@
     private const string StopsUrl = "zastavky";
 
     private bool loading;
+    private bool disposed;
+    private int generation;
+    private CancellationTokenSource? requestCancellation;
     private string? error;
+    private string clarifiedPrompt = "";
+    private string? clarificationError;
     private MapScene? scene;
 
     protected override async Task OnInitializedAsync()
@@ -122,41 +155,119 @@
             Nav.NavigateTo("");
             return;
         }
-        if (State.Candidates is null) await Generate();
+        clarifiedPrompt = State.SubmittedPrompt;
+        if (State.Candidates is null && State.Clarification is null) await Generate();
         else BuildScene();
     }
 
     private async Task Generate()
     {
+        if (loading || disposed) return;
+        var currentGeneration = ++generation;
+        var revision = State.Revision;
+        using var cancellation = new CancellationTokenSource();
+        requestCancellation = cancellation;
         loading = true;
         error = null;
+        scene = new MapScene(State.PlannedStart.Point, [], []);
+        State.ClearResults();
         try
         {
-            var api = HttpFactory.CreateClient("Api");
-            var response = await api.PostAsJsonAsync("api/planning/generate", State.ToRequest());
+            using var api = HttpFactory.CreateClient("Api");
+            // Allow time for the local model's cold start; the backend has a shorter overall deadline.
+            api.Timeout = TimeSpan.FromMinutes(4);
+            using var response = State.SubmittedWithAi
+                ? await api.PostAsJsonAsync("api/ai/plan", new AiPlanRequest(State.SubmittedPrompt, State.PlannedStart.Point), cancellation.Token)
+                : await api.PostAsJsonAsync("api/planning/generate", State.ToRequest(), cancellation.Token);
+            if (!IsCurrent(currentGeneration, revision)) return;
             if (response.IsSuccessStatusCode)
             {
-                State.Candidates = await response.Content.ReadFromJsonAsync<List<RouteCandidateDto>>() ?? [];
-                if (State.Candidates.Count == 0) error = "Pro toto zadání se nepodařilo najít žádnou trasu. Zkuste jiný start nebo délku.";
+                if (State.SubmittedWithAi)
+                {
+                    var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(cancellation.Token);
+                    if (!IsCurrent(currentGeneration, revision)) return;
+                    if (plan?.Status == "NeedsClarification")
+                    {
+                        State.RequestClarification(string.IsNullOrWhiteSpace(plan.Message)
+                            ? "Doplňte prosím aktivitu (pěšky nebo na kole) a délku trasy v kilometrech."
+                            : plan.Message);
+                        clarifiedPrompt = State.SubmittedPrompt;
+                        return;
+                    }
+                    if (plan?.Status != "Ready" || plan.Parameters is null || plan.Candidates is null)
+                    {
+                        error = "AI plánování vrátilo neúplnou odpověď. Zkuste to znovu nebo použijte ruční plánování.";
+                        return;
+                    }
+                    State.SetResults(plan.Parameters, plan.Candidates, plan.Message);
+                }
+                else
+                {
+                    var candidates = await response.Content.ReadFromJsonAsync<List<RouteCandidateDto>>(cancellation.Token) ?? [];
+                    if (!IsCurrent(currentGeneration, revision)) return;
+                    State.SetResults(State.ToRequest(), candidates);
+                }
+                if (State.Candidates is { Count: 0 }) error = "Pro toto zadání se nepodařilo najít žádnou trasu. Zkuste jiný start nebo délku.";
                 BuildScene();
             }
             else
             {
-                error = (int)response.StatusCode switch
-                {
-                    502 or 503 => "Služba pro výpočet tras je teď nedostupná. Zkuste to prosím za chvíli.",
-                    _ => $"Návrhy se nepodařilo načíst (chyba {(int)response.StatusCode}).",
-                };
+                var details = await ReadError(response, cancellation.Token);
+                if (IsCurrent(currentGeneration, revision)) error = details;
             }
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsCurrent(currentGeneration, revision))
+                error = cancellation.IsCancellationRequested
+                    ? "Hledání bylo zrušeno. Můžete jej zkusit znovu nebo upravit zadání."
+                    : "Zpracování trvalo příliš dlouho. Zkuste to znovu nebo použijte ruční plánování.";
         }
         catch (HttpRequestException)
         {
-            error = "Backend není dostupný. Běží docker compose (README 6.2)?";
+            if (IsCurrent(currentGeneration, revision)) error = "Backend není dostupný. Zkontrolujte jeho spuštění a zkuste to znovu.";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            if (IsCurrent(currentGeneration, revision)) error = "Backend vrátil neplatnou odpověď. Zkuste požadavek zopakovat.";
         }
         finally
         {
-            loading = false;
+            if (ReferenceEquals(requestCancellation, cancellation)) requestCancellation = null;
+            if (IsCurrent(currentGeneration, revision)) loading = false;
         }
+    }
+
+    private bool IsCurrent(int currentGeneration, int revision) =>
+        !disposed && generation == currentGeneration && State.Revision == revision;
+
+    private void CancelGeneration() => requestCancellation?.Cancel();
+
+    private async Task ResubmitPrompt()
+    {
+        if (string.IsNullOrWhiteSpace(clarifiedPrompt))
+        {
+            clarificationError = "Doplňte prosím popis výletu.";
+            return;
+        }
+        clarificationError = null;
+        State.ResubmitPrompt(clarifiedPrompt);
+        await Generate();
+    }
+
+    private static async Task<string> ReadError(HttpResponseMessage response, CancellationToken ct)
+    {
+        var fallback = $"Návrhy se nepodařilo načíst (chyba {(int)response.StatusCode}). Zkuste to znovu nebo zvolte ruční plánování.";
+        try
+        {
+            var problem = await response.Content.ReadFromJsonAsync<ApiProblemDetails>(ct);
+            var errors = problem?.Errors?.Values.SelectMany(messages => messages).Where(m => !string.IsNullOrWhiteSpace(m)).ToArray();
+            if (errors is { Length: > 0 }) return string.Join(" ", errors);
+            if (!string.IsNullOrWhiteSpace(problem?.Detail)) return problem.Detail;
+            if (!string.IsNullOrWhiteSpace(problem?.Title)) return problem.Title;
+        }
+        catch (System.Text.Json.JsonException) { }
+        return fallback;
     }
 
     private void Select(int index)
@@ -176,6 +287,12 @@
         if (State.Candidates is not { } candidates) return;
         var routes = candidates.Select((c, i) => MapScenes.Route(c, i, i == State.SelectedIndex)).ToList();
         var pois = (State.Selected?.Pois ?? []).Select(p => MapScenes.Poi(p, chosen: false)).ToList();
-        scene = new MapScene(State.Start.Point, routes, pois);
+        scene = new MapScene(State.PlannedStart.Point, routes, pois);
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        requestCancellation?.Cancel();
     }
 }

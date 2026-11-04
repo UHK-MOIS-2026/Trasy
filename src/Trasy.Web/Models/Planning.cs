@@ -24,3 +24,15 @@ public record GenerateRoutesRequest(
     double DistanceKm,
     List<string>? Preferences,
     int Alternatives);
+
+// ProblemDetails / HttpValidationProblemDetails fields documented in docs/openapi.json.
+public record ApiProblemDetails(string? Title, string? Detail, Dictionary<string, string[]>? Errors);
+
+// AI planning shapes from docs/openapi.json (/api/ai/plan).
+public record AiPlanRequest(string Prompt, GeoPoint Start, int Alternatives = 3);
+
+public record AiPlanResponse(
+    string? Status,
+    string? Message,
+    GenerateRoutesRequest? Parameters,
+    List<RouteCandidateDto>? Candidates);

@@ -15,6 +15,7 @@
                 <h2>@Format.RouteTitle(route)</h2>
             </header>
             <ul class="stats">
+                <li>@Format.Activity(route.ActivityType)</li>
                 <li>⇄ @Format.Km(route.DistanceMeters)</li>
                 <li>◷ @Format.Duration(route.DurationSeconds)</li>
                 @if (route.ElevationGainMeters is double up)
@@ -32,7 +33,7 @@
             else
             {
                 <ol class="stop-order">
-                    <li class="muted">⚑ Start: @State.Start.Name</li>
+                    <li class="muted">⚑ Start: @State.PlannedStart.Name</li>
                     @foreach (var stop in stops)
                     {
                         <li>@(stop.Name ?? "Bez názvu") <span class="chip">@PlanState.CategoryLabel(stop.Category)</span></li>
@@ -69,7 +70,7 @@
             .OrderBy(p => NearestVertex(coordinates, p.Location))
             .ToList();
         scene = new MapScene(
-            State.Start.Point,
+            State.PlannedStart.Point,
             [MapScenes.Route(route, State.SelectedIndex, active: true)],
             stops.Select(p => MapScenes.Poi(p, chosen: true)).ToList());
     }

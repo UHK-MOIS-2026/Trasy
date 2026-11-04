@@ -50,6 +50,7 @@ src/Trasy.Api/
     ├── Places/                        # Poi, IPoiProvider (+ DatabasePoiProvider)
     │   └── Osm/                       # OsmPoiMapper (tagy → kategorie), OsmPoiExtractor, OsmPoiImporter
     ├── Community/                     # SavedRoute, Rating, Favorite, RouteService, CommunityService
+    ├── Ai/                            # Ollama orchestrátor, MCP server a klient, AI plánování
     └── RoutePlanning/                 # IRouteGenerator (+ OpenRouteService…, SyntheticLoop…), RouteRanker
 src/Trasy.Api/Dockerfile               # image API (build kontext = kořen repozitáře)
 tools/Trasy.OsmImport/                 # konzolový import POI z OSM extraktu (.pbf) do DB
@@ -99,7 +100,7 @@ Chyby externích služeb: nedostupný start (ORS kód 2010) → `400`; rate limi
 | POI | OSM extrakt ČR (Geofabrik) → vlastní importér (OsmSharp) → PostGIS | ✅ |
 | Geocoding | Nominatim za `IGeocodingProvider` | ⏳ |
 | Frontend | Blazor WebAssembly + **Leaflet** (OSM rastrové dlaždice) | ⏳ (jiný člen týmu) |
-| AI | LLM s tool calling + MCP server (C# MCP SDK) | ⏳ |
+| AI | Ollama (`qwen3:8b`), tool calling + MCP server (C# MCP SDK) | ✅ textové plánování; navazující ovládání a ukládání ⏳ |
 | Kontejnerizace API | Docker / Docker Compose (`src/Trasy.Api/Dockerfile`, služba `api`) | ✅ (produkční nasazení ⏳) |
 
 - **Verzování**: Git (s pre-commit hookem pro kontrolu dokumentace), git záznamy anglicky (ADR-004)
@@ -127,6 +128,7 @@ Všechny prostorové sloupce jsou `geography(…, 4326)` → vzdálenosti v metr
 | `GET /api/auth/manage/info` | ✔ | e-mail a stav potvrzení (Identity API) |
 | `GET` / `PUT /api/users/me` | ✔ | profil, změna `displayName` |
 | `POST /api/planning/generate` | – | `{ start: {lat, lon}, activityType, distanceKm, preferences[], alternatives }` → seřazení kandidáti s GeoJSON a POI |
+| `POST /api/ai/plan` | – | `{ prompt, start: {lat, lon}, alternatives }` → `Ready` s parametry a kandidáty, nebo `NeedsClarification` s výzvou k upřesnění |
 | `POST /api/routes` | ✔ | uložení trasy (typicky vybraného kandidáta) |
 | `GET /api/routes/mine` | ✔ | moje trasy |
 | `GET /api/routes/public?lat&lon&radiusKm&activity&minLengthKm&maxLengthKm&sort=Rating\|Distance\|Newest&take` | – | komunitní trasy se startem v okruhu |
@@ -171,6 +173,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 | **ADR-020** | 2026-10-29 | API kontrakt jako soubor `docs/openapi.json` hlídaný testem | Agenti FE pracují mnohem lépe s přesným kontraktem v repozitáři než s běžícím Swaggerem nebo odhadem. Test zabrání tichému rozjetí kontraktu a kódu. | Při změně API nutné přegenerovat (příkaz v sekci 2.4). |
 | **ADR-021** | 2026-10-29 | Bezpečnostní hardening **odložen** do přípravy nasazení | Pro lokální vývoj a demo nepotřebné; nic z toho neblokuje FE. Odložení nezvyšuje pracnost – jde o konfiguraci, ne o změnu architektury. | Před nasazením: HTTPS/HSTS (nebo TLS na reverse proxy), rate limiting `/api/auth/*`, politika hesel (délka ≥ 10), produkční konfigurace compose (ne Development, tajná hesla), případně potvrzení e-mailu a obecné odpovědi proti zjišťování existence účtů. |
 | **ADR-022** | 2026-11-01 | Frontend „Výletník“: průvodce o 4 krocích (Zadání → Návrhy tras → Co chci vidět → Trasa na mapě) podle návrhu UI „Plánovač výletů“, s nádechem drátového modelu; Leaflet 1.9.4 z CDN (unpkg, SRI) přes JS modul `wwwroot/js/map.js` | Odpovídá schválenému návrhu UI; drátěné prvky (čárkované obrysy, poznámky ✎) vizuálně odlišují, co API zatím neumí. Leaflet z CDN = žádný NuGet wrapper, minimální interop (`init`/`render`/`dispose`). | Volný text zadání je zatím jen poznámka (AI rozbor v API chybí), start z předvoleb (chybí geocoding), zastávky nemění tvar trasy, ukládání čeká na přihlášení. Bez internetu se nenačte Leaflet ani dlaždice. |
+| **ADR-023** | 2026-11-03 | Projektoví specialisté Codexu v `.codex/agents/*.toml`: frontend, backend, database, devops a reviewer | Specializované instrukce odpovídají modulům projektu; model a oprávnění se dědí z hlavní relace, nejvýše čtyři podřízení agenti současně. | Hlavní agent koordinuje vlastnictví souborů, dokumentaci a git operace. Reviewer má zákaz editace v instrukcích, nikoli oddělený sandbox. Použití viz 5.7. |
+| **ADR-024** | 2026-11-03 | První AI ovládání přes nativní Ollamu (`qwen3:8b`) a skutečné MCP volání nástroje `generate_routes` | Lokální model bez placeného API; nativní Ollama na macOS využije Apple GPU. MCP zpřístupňuje stejnou RoutePlanningService jako REST. | Start a počet alternativ určuje formulář/backend, model rozpoznává aktivitu, délku a preference. Chybějící údaje vyžadují upřesnění, AI nic neukládá. Ruční režim zůstává dostupný bez Ollamy; konfigurace a použití viz 5.8. |
 
 ---
 
@@ -187,11 +191,21 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 ### Další kroky (backend / DB)
 1. `IGeocodingProvider` + Nominatim, endpoint `GET /api/places/search?q=` (vyhledání „Adršpach“).
 2. **Ladění rankingu nad reálnými daty** – s POI celé ČR mají kandidáti skóre 96–99 (POI složka se saturuje už od 3 preferovaných POI), ranking je tak prakticky nerozlišuje. Návrh: hustota POI na km, rozmanitost kategorií, váhy kategorií, převýšení z ORS. Případně relace (multipolygony) v importu.
-3. MCP server nad stávajícími službami (`GenerateRoutes`, `SaveRoute`, `SearchCommunityRoutes`, `RateRoute`, `AddFavorite`…).
+3. Rozšířit existující MCP/AI plánování o navazující výběr variant a po doplnění přihlášení také autorizované ukládání a komunitní operace (`SaveRoute`, `SearchCommunityRoutes`, `RateRoute`, `AddFavorite`…).
 4. GitHub Actions (build + testy), volitelně self-hosted GraphHopper/ORS nad extraktem ČR a pravidelný re-import POI.
 5. Před nasazením bezpečnostní hardening (ADR-021).
 
 ### Záznamy o postupu (Changelog)
+- **2026-11-03 (AI plánování – první etapa)**:
+  - Přidán modul AI, lokální Ollama klient a MCP nástroj pro generování tras; endpoint `POST /api/ai/plan` a aktualizovaný OpenAPI kontrakt.
+  - Frontend nabízí AI i ruční zadání, zobrazuje rozpoznané parametry a umožňuje doplnit neúplný prompt. Start zůstává z předvoleb, ukládání a navazující příkazy zatím nejsou součástí AI.
+  - Docker API používá nativní Ollamu přes `host.docker.internal:11434`; dostupnost `qwen3:8b` ověřena přímo z API kontejneru. Model se nepřesouvá do Dockeru.
+  - Ověřeno: 71 testů bez chyb (včetně skutečného MCP HTTP transportu s řízenými odpověďmi Ollamy), build frontendu bez varování, přestavba Docker API a healthcheck. Živý `qwen3:8b`: pěší 8 km s přírodou/vyhlídkami a cyklistika 20 km s vodou vracejí vždy 3 kandidáty; neúplné zadání vrací `NeedsClarification`. Ovládání UI v prohlížeči neověřeno kvůli neuděleným oprávněním macOS pro Computer Use.
+- **2026-11-03 (vývojové prostředí – agenti Codexu)**:
+  - Přidány projektové definice pěti specialistů v `.codex/agents/`, pravidla delegování v AGENTS.md a návod s příklady v sekci 5.7 (ADR-023).
+  - Zachován limit čtyř podřízených agentů a stávající MCP server pro OpenAI dokumentaci; modely, oprávnění a globální nastavení se nemění.
+- **2026-11-03 (dokumentace mapy)**:
+  - Návrh první konzultace (`trasy-prvni-konzultace.md`) sjednocen s ADR-014: Leaflet místo MapLibre GL JS v popisu mapy, tabulce technologií i diagramech; doplněny rastrové dlaždice OSM, povinná atribuce a vykreslení GeoJSON.
 - **2026-11-01 (frontend – Výletník, první návrh UI)**:
   - Šablona Blazoru nahrazena aplikací **Výletník** (ADR-022): horní lišta s logem (turistická značka), krokovým ukazatelem a „Uložené trasy“; odstraněny `Counter`, `Weather`, `NavMenu`, Bootstrap se už nenačítá.
   - Stránky: `/` Zadání (popis, start, náročnost 6/10/15 km, kategorie POI, inspirace, „Překvapte mě“), `/navrhy` (volá `POST /api/planning/generate`, karty A/B/C v barvách turistických značek, mapa se všemi okruhy, klik na trasu = výběr), `/zastavky` (výběr POI u trasy), `/mapa` (trasa a zastávky seřazené podél okruhu), `/ulozene` (`GET /api/routes/mine`, bez přihlášení vysvětlí 401).
@@ -292,6 +306,9 @@ dotnet ef migrations add <Name> --project src/Trasy.Api --output-dir Infrastruct
 | `Cors__AllowedOrigins__0…`, `Cors__AllowAnyLocalhost` | povolené originy frontendu | Development: libovolný localhost |
 | `DataProtection__KeysPath` | složka klíčů pro cookie/tokeny | v kontejneru `/keys` (volume) |
 | `Swagger__Enabled` | Swagger mimo Development | jen Development |
+| `Ai__Ollama__BaseUrl` | adresa Ollamy (pouze backend) | host: `http://localhost:11434`; compose: `http://host.docker.internal:11434` |
+| `Ai__Ollama__Model` | lokálně stažený model s tool calling | `qwen3:8b` |
+| `Ai__McpEndpoint` | interní adresa MCP serveru této API instance | host: `http://localhost:5073/mcp`; compose: `http://localhost:8080/mcp` |
 
 Frontend v Dockeru se později přidá jako další služba do `compose.yaml` (vlastní origin přidat do `Cors__AllowedOrigins`, nebo frontend i API za jeden reverse proxy – pak CORS není potřeba).
 
@@ -302,6 +319,67 @@ git config core.hooksPath .githooks
 chmod +x .githooks/pre-commit
 ```
 Hook automaticky zajistí, že žádný commit neprojde bez aktualizace `README.md`.
+
+### 5.7 Specializovaní agenti Codexu
+
+Projekt obsahuje sdílenou konfiguraci v `.codex/config.toml` a definice rolí v `.codex/agents/`. Agenti slouží pro vývoj projektu; nejde o budoucího AI asistenta uvnitř aplikace Trasy.
+
+| Agent | Soubor | Úkol |
+|---|---|---|
+| `frontend` | `.codex/agents/frontend.toml` | Blazor, Leaflet, UI a napojení podle OpenAPI; aplikační změny pouze v `src/Trasy.Web`. |
+| `backend` | `.codex/agents/backend.toml` | ASP.NET Core, Identity, aplikační služby a související testy; při změně API také přegenerování kontraktu. |
+| `database` | `.codex/agents/database.toml` | PostGIS, prostorové dotazy, EF Core migrace a import OSM POI. |
+| `devops` | `.codex/agents/devops.toml` | Docker, vývojové skripty, CI a kompatibilita macOS/Windows i ARM64/AMD64. |
+| `reviewer` | `.codex/agents/reviewer.toml` | Kontrola chyb, autorizace a regresí bez editace souborů. |
+
+**Aktivace a použití:**
+1. Otevřete kořen repozitáře v aktuálním Codexu. Po přidání nebo změně definic začněte novou relaci; pokud klient stále používá staré nastavení, restartujte jej. Projektové nastavení může vyžadovat označení repozitáře jako důvěryhodného v klientu.
+2. Do chatu napište úkol a požadovanou roli, například:
+
+   ```text
+   Použij agenta frontend pro opravu výběru trasy na mapě.
+   Potom předej změny agentovi reviewer ke kontrole.
+   ```
+
+   ```text
+   Použij agenty database a devops k analýze nativního ARM64 běhu databáze.
+   Zatím pouze analyzujte kompatibilitu a navrhněte změny, nemažte data.
+   ```
+
+3. Hlavní agent zadání rozdělí a shromáždí výsledky. U větších úkolů může delegovat podle AGENTS.md; jednoduché změny řeší sám. V CLI lze podřízené relace prohlížet pomocí `/subagents`; zobrazení v IDE závisí na verzi klienta.
+
+Každý TOML soubor obsahuje `name`, `description` a `developer_instructions`. Role dědí model, míru uvažování, MCP servery a oprávnění z hlavní relace. Nastavení nemění globální profil uživatele. Limit čtyř souběžných podřízených relací nezahrnuje hlavního agenta a neznamená, že se vždy spustí čtyři agenti. Více agentů spotřebuje více tokenů, proto se používají pro samostatné části práce nebo nezávislou kontrolu.
+
+Specialisté nemění společnou dokumentaci ani nedělají git operace; podklady vracejí hlavnímu agentovi. Souběžné editace stejného souboru nejsou povolené. Role reviewer má zákaz editace v instrukcích, nikoli technicky oddělený sandbox. Nastavení agentů samo nespouští aplikaci ani nepřevádí databázi na ARM64.
+
+Oficiální popis formátu a chování: [OpenAI dokumentace – Subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents).
+
+### 5.8 AI plánování přes Ollamu a MCP
+
+1. Nainstalujte a spusťte nativní [Ollamu](https://ollama.com/), na macOS ji ponechte mimo Docker kvůli akceleraci přes Apple GPU. Jednou stáhněte model:
+
+   ```bash
+   ollama pull qwen3:8b
+   ollama list
+   ```
+
+2. Spusťte nebo přestavte backend a spusťte frontend:
+
+   ```bash
+   docker compose up -d --build --wait
+   dotnet run --project src/Trasy.Web --launch-profile http
+   ```
+
+3. Na `http://localhost:5129` zvolte AI zadání, vyberte start a napište například **„Chci pěší okruh dlouhý 10 km, preferuji přírodu a vyhlídky.“** Model zpracuje aktivitu (`Hiking`/`Cycling`), délku a kategorie POI. Start je vždy z formuláře, text ho nemění; vyhledávání míst zatím není implementované.
+4. Aplikace zobrazí rozpoznané parametry a návrhy na mapě. Pokud chybí aktivita nebo vzdálenost, požádá o doplnění zadání; nejde zatím o vícetahový chat. Celé upravené zadání odešlete znovu. První načtení modelu může trvat déle.
+
+Tok: **Blazor → `/api/ai/plan` → Ollama (návrh volání) → backendový MCP klient → `/mcp` → `generate_routes` → RoutePlanningService → POI a ranking → mapa**. Model nemá přístup do DB a nevytváří souřadnice trasy. GeoJSON a kandidáti pocházejí z plánovací služby a neposílají se zpět do modelu k přepisování.
+
+MCP endpoint podporuje v této etapě pouze generování bez ukládání a je oddělený od REST/OpenAPI kontraktu. Parametry a chyby se validují na backendu. AI zatím neumí ukládat, hodnotit ani mazat trasy, vybírat již vygenerovanou variantu navazující větou nebo vyhledávat místa podle názvu.
+
+V `.env` lze pro Compose změnit `OLLAMA_BASE_URL` a `OLLAMA_MODEL` podle `.env.example`. Pro běh API přes `dotnet run` slouží nastavení `Ai:Ollama` a `Ai:McpEndpoint` z tabulky 5.5. Ollama model musí být dostupný z procesu API; `localhost` uvnitř kontejneru označuje kontejner, proto Compose používá `host.docker.internal`. Připojení k Ollamě nevyžaduje lokální API klíč. MCP URL se konfiguruje na serveru, není součástí promptu ani klientského požadavku.
+
+Bez Ollamy lze použít ruční plánování. Bez ORS klíče se i v AI režimu používají syntetické demo okruhy, nikoli reálné cesty (viz 5.3). Pro testy AI se používají řízené falešné odpovědi modelu; běžné `dotnet test` proto nevyžaduje Ollamu, ale integrační testy vyžadují Docker.
 
 ---
 
@@ -383,7 +461,8 @@ Stav přihlášení v Blazoru: vlastní `AuthenticationStateProvider`, který vo
 Všechny chyby mají formát ProblemDetails: `{ "status", "title", "detail" }`, validační `400` navíc `"errors": { "pole": ["zpráva"] }` – zobrazte zprávy u příslušných polí. `401` = přihlásit se, `403` = nepatří vám, `404` = neexistuje nebo je soukromá, `502`/`503` = problém s routing službou (zkusit později).
 
 ### 6.8 Co zatím neexistuje
-- **Vyhledání místa podle názvu** („Adršpach“) – zatím zadávejte start kliknutím do mapy. Endpoint přibude (`GET /api/places/search`).
+- **Vyhledání místa podle názvu** („Adršpach“) – ve Výletníku zatím vyberte start z předvoleb. Endpoint přibude (`GET /api/places/search`).
+- AI zatím podporuje jednorázové plánování podle textu; navazující příkazy a ukládání přes AI přibudou později (viz 5.8).
 - Skóre kandidátů jsou si s reálnými daty podobná (ladí se).
 
 ### 6.9 Když něco nefunguje

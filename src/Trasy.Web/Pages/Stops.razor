@@ -15,6 +15,7 @@
                     <h3>@Format.Letter(State.SelectedIndex) · @Format.RouteTitle(route)</h3>
                 </header>
                 <ul class="stats">
+                    <li>@Format.Activity(route.ActivityType)</li>
                     <li>⇄ @Format.Km(route.DistanceMeters)</li>
                     <li>◷ @Format.Duration(route.DurationSeconds)</li>
                     <li>↻ Okruh</li>
@@ -82,7 +83,7 @@
     {
         var route = State.Selected!;
         scene = new MapScene(
-            State.Start.Point,
+            State.PlannedStart.Point,
             [MapScenes.Route(route, State.SelectedIndex, active: true)],
             Pois.Select(p => MapScenes.Poi(p, State.ChosenStops.Contains(p.Id))).ToList(),
             fit);
