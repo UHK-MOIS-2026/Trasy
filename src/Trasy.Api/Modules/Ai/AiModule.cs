@@ -23,7 +23,7 @@ public static class AiModule
                 service.PlanAsync(request, ct))
             .WithTags("AI planning")
             .WithSummary("Plan a trip from Czech text using a local LLM and MCP")
-            .WithDescription("Prompt up to 2000 characters; activity and distance must be explicit. Start coordinates and alternative count come only from the form. NeedsClarification never includes route candidates.");
+            .WithDescription("Hiking only. Prompt up to 2000 characters; distance must be explicit. Hiking activity is automatic. Start coordinates and alternative count come only from the form. NeedsClarification never includes route candidates.");
         app.MapMcp("/mcp").Add(endpoint =>
         {
             endpoint.Metadata.Add(new DisableCorsAttribute());

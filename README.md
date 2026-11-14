@@ -11,9 +11,9 @@
 - **Předmět**: MOIS (Metody optimalizace informačních systémů / UHK)
 - **Téma**: Trasy – pracovní název **Route Planner**
 - **Podklad**: návrh z první konzultace – [trasy-prvni-konzultace.md](trasy-prvni-konzultace.md) (scénáře, diagramy, odůvodnění technologií).
-- **Cíl projektu**: SPA aplikace pro plánování pěších a cyklistických výletů. Uživatel nezadává cíl, ale **start, požadovanou délku, aktivitu a případně preference** (příroda, vyhlídky, historie…). Backend vygeneruje několik okružních tras, obohatí je o zajímavá místa (POI) z OpenStreetMap a **seřadí je podle vhodnosti**. Registrovaní uživatelé si trasy ukládají, zveřejňují, přidávají do oblíbených a hodnotí. Aplikaci lze ovládat i přirozeným jazykem – LLM volá přes vlastní **MCP server** stejné use cases jako UI.
+- **Cíl projektu**: SPA aplikace pro plánování pěších výletů. Uživatel nezadává cíl, ale **start, požadovanou délku a případně preference** (příroda, vyhlídky, historie…). Backend vygeneruje několik okružních tras, obohatí je o zajímavá místa (POI) z OpenStreetMap a **seřadí je podle vhodnosti**. Registrovaní uživatelé si trasy ukládají, zveřejňují, přidávají do oblíbených a hodnotí. Aplikaci lze ovládat i přirozeným jazykem – LLM volá přes vlastní **MCP server** stejné use cases jako UI.
 - **Funkční požadavky – MVP (1. kolo)**:
-  - interaktivní mapa, generování okružních tras (pěší + kolo) ze startu a vzdálenosti,
+  - interaktivní mapa, generování pěších okružních tras ze startu a vzdálenosti,
   - několik alternativ s detailem (délka, odhad času, POI, případně převýšení),
   - zobrazení POI v okolí trasy.
 - **Funkční požadavky – 2. kolo**:
@@ -78,7 +78,7 @@ Záměrně vynecháno: boží muka / kříže, drobné pomníky, fast food – v
 Služby hlásí chyby výjimkami `DomainValidationException` / `NotFoundException` / `ForbiddenException`, které `AppExceptionHandler` převádí na `400` / `404` / `403` ve formátu ProblemDetails.
 
 **Generování trasy** (`POST /api/planning/generate`):
-1. `IRouteGenerator` vytvoří N okružních kandidátů: `OpenRouteServiceRouteGenerator` (ORS `round_trip` po reálných cestách, jeden request na alternativu s jiným `seed`, profil `foot-hiking` / `cycling-regular`, vrací i stoupání) – použije se automaticky, je-li nastaven `Routing:OpenRouteService:ApiKey`; jinak offline `SyntheticLoopRouteGenerator` (deterministické „zvlněné kružnice“ přes start, bez reálných cest). Použitý generátor se vypíše do logu při startu.
+1. `IRouteGenerator` vytvoří N okružních kandidátů: `OpenRouteServiceRouteGenerator` (ORS `round_trip` po reálných cestách, jeden request na alternativu s jiným `seed`, profil `foot-hiking`, vrací i stoupání) – použije se automaticky, je-li nastaven `Routing:OpenRouteService:ApiKey`; jinak offline `SyntheticLoopRouteGenerator` (deterministické „zvlněné kružnice“ přes start, bez reálných cest). Použitý generátor se vypíše do logu při startu.
 2. Pro každého kandidáta `IPoiProvider` najde POI do **500 m** od trasy (PostGIS `ST_DWithin` nad geography).
 3. `RouteRanker` spočítá skóre 0–100: **40 %** shoda délky s cílem (0 bodů při odchylce ≥ 25 %), **60 %** POI (s preferencemi se počítají jen preferované kategorie, plné skóre od 3 POI; bez preferencí jakékoli, plné od 5).
 4. Kandidáti se vrátí seřazení; neukládají se – klient vybraného pošle na `POST /api/routes`.
@@ -112,7 +112,7 @@ Všechny prostorové sloupce jsou `geography(…, 4326)` → vzdálenosti v metr
 | Tabulka | Klíčové sloupce | Poznámky |
 |---|---|---|
 | `asp_net_users` (+ ostatní Identity tabulky) | `id uuid`, `email`, `display_name`, `created_at` | ASP.NET Core Identity, `AppUser : IdentityUser<Guid>` |
-| `routes` | `id`, `owner_id → users`, `name`, `description`, `activity_type` (`Hiking`/`Cycling`), `distance_meters`, `duration_seconds`, `elevation_gain_meters?`, `geometry geography(LineString)`, `start_location geography(Point)`, `is_public`, `created_at`, `updated_at` | GiST indexy na `geometry` a `start_location`; index `(is_public, activity_type)` |
+| `routes` | `id`, `owner_id → users`, `name`, `description`, `activity_type` (`Hiking`), `distance_meters`, `duration_seconds`, `elevation_gain_meters?`, `geometry geography(LineString)`, `start_location geography(Point)`, `is_public`, `created_at`, `updated_at` | GiST indexy na `geometry` a `start_location`; index `(is_public, activity_type)` |
 | `pois` | `id`, `external_id` (unique, např. `osm:node/123`, `demo:bila-vez`), `name`, `category`, `location geography(Point)`, `metadata jsonb` | kategorie: `nature`, `viewpoint`, `historic`, `culture`, `water`, `food` |
 | `route_pois` | PK `(route_id, poi_id)`, `distance_from_route_meters` | plní se automaticky při uložení trasy (POI do 500 m) |
 | `favorites` | PK `(user_id, route_id)`, `created_at` | M:N User–Route |
@@ -174,7 +174,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 | **ADR-021** | 2026-10-29 | Bezpečnostní hardening **odložen** do přípravy nasazení | Pro lokální vývoj a demo nepotřebné; nic z toho neblokuje FE. Odložení nezvyšuje pracnost – jde o konfiguraci, ne o změnu architektury. | Před nasazením: HTTPS/HSTS (nebo TLS na reverse proxy), rate limiting `/api/auth/*`, politika hesel (délka ≥ 10), produkční konfigurace compose (ne Development, tajná hesla), případně potvrzení e-mailu a obecné odpovědi proti zjišťování existence účtů. |
 | **ADR-022** | 2026-11-01 | Frontend „Výletník“: průvodce o 4 krocích (Zadání → Návrhy tras → Co chci vidět → Trasa na mapě) podle návrhu UI „Plánovač výletů“, s nádechem drátového modelu; Leaflet 1.9.4 z CDN (unpkg, SRI) přes JS modul `wwwroot/js/map.js` | Odpovídá schválenému návrhu UI; drátěné prvky (čárkované obrysy, poznámky ✎) vizuálně odlišují, co API zatím neumí. Leaflet z CDN = žádný NuGet wrapper, minimální interop (`init`/`render`/`dispose`). | Volný text zadání je zatím jen poznámka (AI rozbor v API chybí), start z předvoleb (chybí geocoding), zastávky nemění tvar trasy, ukládání čeká na přihlášení. Bez internetu se nenačte Leaflet ani dlaždice. |
 | **ADR-023** | 2026-11-03 | Projektoví specialisté Codexu v `.codex/agents/*.toml`: frontend, backend, database, devops a reviewer | Specializované instrukce odpovídají modulům projektu; model a oprávnění se dědí z hlavní relace, nejvýše čtyři podřízení agenti současně. | Hlavní agent koordinuje vlastnictví souborů, dokumentaci a git operace. Reviewer má zákaz editace v instrukcích, nikoli oddělený sandbox. Použití viz 5.7. |
-| **ADR-024** | 2026-11-03 | První AI ovládání přes nativní Ollamu (`qwen3:8b`) a skutečné MCP volání nástroje `generate_routes` | Lokální model bez placeného API; nativní Ollama na macOS využije Apple GPU. MCP zpřístupňuje stejnou RoutePlanningService jako REST. | Start a počet alternativ určuje formulář/backend, model rozpoznává aktivitu, délku a preference. Chybějící údaje vyžadují upřesnění, AI nic neukládá. Ruční režim zůstává dostupný bez Ollamy; konfigurace a použití viz 5.8. |
+| **ADR-024** | 2026-11-03 | První AI ovládání přes nativní Ollamu (`qwen3:8b`) a skutečné MCP volání nástroje `generate_routes` | Lokální model bez placeného API; nativní Ollama na macOS využije Apple GPU. MCP zpřístupňuje stejnou RoutePlanningService jako REST. | Start a počet alternativ určuje formulář/backend, model rozpoznává parametry výletu (pěší režim dle ADR-025). Chybějící údaje vyžadují upřesnění, AI nic neukládá. Ruční režim zůstává dostupný bez Ollamy; konfigurace a použití viz 5.8. |
+| **ADR-025** | 2026-11-14 | Zaměření projektu výhradně na pěší turistiku | Zadání, návrh první konzultace, generátory, demo data, API, AI/MCP a UI podporují pěší okruhy. | `activityType` zůstává kvůli kompatibilitě s jedinou hodnotou `Hiking`. AI dostává jen parametry délky a preferencí; aktivitu doplní backend. Existující záznamy jiných aktivit se zachovají, ale dotazy je skryjí; změna nevyžaduje reset databáze. |
 
 ---
 
@@ -196,11 +197,15 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Před nasazením bezpečnostní hardening (ADR-021).
 
 ### Záznamy o postupu (Changelog)
+- **2026-11-14 (zaměření na pěší turistiku)**:
+  - Sjednoceno zadání a návrh první konzultace pro pěší výlety. Upraveny generátory a odhady času, demo trasy, příklady API, OpenAPI kontrakt, testy a texty frontendu.
+  - AI plánování automaticky používá `Hiking`; uživatel zadává délku a preference. API a MCP odmítají jiné aktivity, dotazy zachovávají a skrývají starší nepodporované záznamy (ADR-025).
+  - Ověřeno: všech 76 testů prošlo, frontend sestaven bez chyb a varování, přestavěný backend i DB jsou healthy. OpenAPI obsahuje jen `Hiking`; kontrola zdrojů a dokumentace je bez zmínek o dříve podporované aktivitě. Živý `qwen3:8b` vytvořil pěší okruh z textu bez volby aktivity, odmítl nepodporovaný druh výletu a vyžádal chybějící délku.
 - **2026-11-03 (AI plánování – první etapa)**:
   - Přidán modul AI, lokální Ollama klient a MCP nástroj pro generování tras; endpoint `POST /api/ai/plan` a aktualizovaný OpenAPI kontrakt.
   - Frontend nabízí AI i ruční zadání, zobrazuje rozpoznané parametry a umožňuje doplnit neúplný prompt. Start zůstává z předvoleb, ukládání a navazující příkazy zatím nejsou součástí AI.
   - Docker API používá nativní Ollamu přes `host.docker.internal:11434`; dostupnost `qwen3:8b` ověřena přímo z API kontejneru. Model se nepřesouvá do Dockeru.
-  - Ověřeno: 71 testů bez chyb (včetně skutečného MCP HTTP transportu s řízenými odpověďmi Ollamy), build frontendu bez varování, přestavba Docker API a healthcheck. Živý `qwen3:8b`: pěší 8 km s přírodou/vyhlídkami a cyklistika 20 km s vodou vracejí vždy 3 kandidáty; neúplné zadání vrací `NeedsClarification`. Ovládání UI v prohlížeči neověřeno kvůli neuděleným oprávněním macOS pro Computer Use.
+  - Ověřeno: 71 testů bez chyb (včetně skutečného MCP HTTP transportu s řízenými odpověďmi Ollamy), build frontendu bez varování, přestavba Docker API a healthcheck. Živý `qwen3:8b`: pěší 8 km s přírodou/vyhlídkami vrací 3 kandidáty; neúplné zadání vrací `NeedsClarification`. Ovládání UI v prohlížeči neověřeno kvůli neuděleným oprávněním macOS pro Computer Use.
 - **2026-11-03 (vývojové prostředí – agenti Codexu)**:
   - Přidány projektové definice pěti specialistů v `.codex/agents/`, pravidla delegování v AGENTS.md a návod s příklady v sekci 5.7 (ADR-023).
   - Zachován limit čtyř podřízených agentů a stávající MCP server pro OpenAI dokumentaci; modely, oprávnění a globální nastavení se nemění.
@@ -370,10 +375,12 @@ Oficiální popis formátu a chování: [OpenAI dokumentace – Subagents](https
    dotnet run --project src/Trasy.Web --launch-profile http
    ```
 
-3. Na `http://localhost:5129` zvolte AI zadání, vyberte start a napište například **„Chci pěší okruh dlouhý 10 km, preferuji přírodu a vyhlídky.“** Model zpracuje aktivitu (`Hiking`/`Cycling`), délku a kategorie POI. Start je vždy z formuláře, text ho nemění; vyhledávání míst zatím není implementované.
-4. Aplikace zobrazí rozpoznané parametry a návrhy na mapě. Pokud chybí aktivita nebo vzdálenost, požádá o doplnění zadání; nejde zatím o vícetahový chat. Celé upravené zadání odešlete znovu. První načtení modelu může trvat déle.
+3. Na `http://localhost:5129` zvolte AI zadání, vyberte start a napište například **„Chci okruh dlouhý 10 km, preferuji přírodu a vyhlídky.“** Model zpracuje délku a kategorie POI; aktivita je vždy pěší (`Hiking`). Start je vždy z formuláře, text ho nemění; vyhledávání míst zatím není implementované.
+4. Aplikace zobrazí rozpoznané parametry a návrhy na mapě. Pokud chybí vzdálenost, požádá o doplnění zadání; nejde zatím o vícetahový chat. Celé upravené zadání odešlete znovu. První načtení modelu může trvat déle.
 
 Tok: **Blazor → `/api/ai/plan` → Ollama (návrh volání) → backendový MCP klient → `/mcp` → `generate_routes` → RoutePlanningService → POI a ranking → mapa**. Model nemá přístup do DB a nevytváří souřadnice trasy. GeoJSON a kandidáti pocházejí z plánovací služby a neposílají se zpět do modelu k přepisování.
+
+Ollama dostává schéma nástroje pouze s délkou a preferencemi. Start, počet alternativ a pevnou aktivitu `Hiking` doplní backend. V přímém REST/MCP volání je jedinou podporovanou aktivitou `Hiking`; ostatní hodnoty se odmítají. Starší uložené záznamy s nepodporovanou aktivitou jsou odfiltrované i ze souvisejících hodnocení, oblíbených a vazeb POI. Data se nemažou ani nepřevádějí na jiný druh výletu.
 
 MCP endpoint podporuje v této etapě pouze generování bez ukládání a je oddělený od REST/OpenAPI kontraktu. Parametry a chyby se validují na backendu. AI zatím neumí ukládat, hodnotit ani mazat trasy, vybírat již vygenerovanou variantu navazující větou nebo vyhledávat místa podle názvu.
 
@@ -446,7 +453,7 @@ Stav přihlášení v Blazoru: vlastní `AuthenticationStateProvider`, který vo
 - Body (`start`, `location` u POI) jsou objekty `{ "lat", "lon" }` → `L.marker([p.lat, p.lon])`. Pozor: GeoJSON má pořadí `[lon, lat]`, Leaflet `[lat, lon]`.
 - Dlaždice pro vývoj: `https://tile.openstreetmap.org/{z}/{x}/{y}.png` s atribucí `© OpenStreetMap contributors` (**povinné**).
 - Kategorie POI: `nature`, `viewpoint`, `historic`, `culture`, `water`, `food` (vhodné pro ikonky / filtry). Odpověď obsahuje max. 50 POI, celkový počet je `poiCount`.
-- Výčty se posílají jako text: `activityType` = `Hiking` | `Cycling`, `sort` = `Rating` | `Distance` | `Newest`.
+- Výčty se posílají jako text: `activityType` = `Hiking`, `sort` = `Rating` | `Distance` | `Newest`.
 
 ### 6.6 Typické obrazovky → endpointy
 | Obrazovka | Endpointy |

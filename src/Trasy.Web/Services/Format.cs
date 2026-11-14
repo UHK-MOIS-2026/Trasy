@@ -13,7 +13,7 @@ public static class Format
 
     public static string Letter(int index) => ((char)('A' + index)).ToString();
 
-    public static string Activity(string activityType) => activityType == "Cycling" ? "Na kole" : "Pěšky";
+    public static string Activity(string activityType) => activityType == "Hiking" ? "Pěšky" : "Nepodporovaná aktivita";
 
     // Decimal comma without relying on the browser's culture data.
     public static string Km(double meters) =>

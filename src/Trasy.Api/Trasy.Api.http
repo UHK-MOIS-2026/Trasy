@@ -8,8 +8,8 @@
 ### 1) Community search: public routes within 10 km of Hradec Králové, best rated first (anonymous)
 GET {{host}}/api/routes/public?lat={{hkLat}}&lon={{hkLon}}&radiusKm=10&sort=Rating
 
-### 1b) Only cycling routes up to 35 km, nearest first
-GET {{host}}/api/routes/public?lat={{hkLat}}&lon={{hkLon}}&radiusKm=10&activity=Cycling&maxLengthKm=35&sort=Distance
+### 1b) Hiking routes up to 15 km, nearest first
+GET {{host}}/api/routes/public?lat={{hkLat}}&lon={{hkLon}}&radiusKm=10&activity=Hiking&maxLengthKm=15&sort=Distance
 
 ### 2) Log in as a seeded demo user (password for all demo users: Demo123!)
 # @name login

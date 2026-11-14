@@ -19,6 +19,8 @@ public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
     public async Task<RouteDetailDto> SaveAsync(Guid ownerId, SaveRouteRequest request, CancellationToken ct)
     {
         var errors = new ValidationErrors();
+        if (request.ActivityType != ActivityType.Hiking)
+            errors.Add("activityType", "Only Hiking is supported.");
         ValidateName(request.Name, errors);
         ValidateDescription(request.Description, errors);
         if (request.DistanceMeters is <= 0) errors.Add("distanceMeters", "Must be positive.");
@@ -142,6 +144,8 @@ public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
     public async Task<IReadOnlyList<RouteSummaryDto>> SearchPublicAsync(PublicRouteQuery query, CancellationToken ct)
     {
         var errors = new ValidationErrors();
+        if (query.Activity is { } requestedActivity && requestedActivity != ActivityType.Hiking)
+            errors.Add("activity", "Only Hiking is supported.");
         if (!Geo.IsValidLatLon(query.Lat, query.Lon)) errors.Add("lat/lon", "Invalid coordinates.");
         if (query.RadiusKm is <= 0 or > MaxSearchRadiusKm)
             errors.Add("radiusKm", $"Must be between 0 and {MaxSearchRadiusKm} km.");

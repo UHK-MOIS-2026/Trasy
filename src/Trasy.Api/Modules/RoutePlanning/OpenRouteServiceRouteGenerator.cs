@@ -82,7 +82,6 @@ public sealed class OpenRouteServiceRouteGenerator(HttpClient http, IOptions<Ope
     public static string Profile(ActivityType activity) => activity switch
     {
         ActivityType.Hiking => "foot-hiking",
-        ActivityType.Cycling => "cycling-regular",
         _ => throw new ArgumentOutOfRangeException(nameof(activity), activity, null),
     };
 

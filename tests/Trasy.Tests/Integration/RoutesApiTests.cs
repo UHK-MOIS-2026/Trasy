@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Trasy.Api.Infrastructure.Persistence;
 using Trasy.Api.Modules.Community;
 using Trasy.Api.Modules.RoutePlanning;
@@ -32,18 +34,18 @@ public class RoutesApiTests(ApiFactory factory)
     {
         var client = factory.CreateClient();
 
-        var cycling = await client
-            .GetAsync(Invariant($"/api/routes/public?lat={Hk.Lat}&lon={Hk.Lon}&activity=Cycling&maxLengthKm=35"))
+        var hiking = await client
+            .GetAsync(Invariant($"/api/routes/public?lat={Hk.Lat}&lon={Hk.Lon}&activity=Hiking&maxLengthKm=15"))
             .ReadAsync<List<RouteSummaryDto>>();
         var farAway = await client
             .GetAsync("/api/routes/public?lat=49.1951&lon=16.6068&radiusKm=10") // Brno
             .ReadAsync<List<RouteSummaryDto>>();
 
-        Assert.NotEmpty(cycling);
-        Assert.All(cycling, r =>
+        Assert.NotEmpty(hiking);
+        Assert.All(hiking, r =>
         {
-            Assert.Equal(ActivityType.Cycling, r.ActivityType);
-            Assert.True(r.DistanceMeters <= 35_000);
+            Assert.Equal(ActivityType.Hiking, r.ActivityType);
+            Assert.True(r.DistanceMeters <= 15_000);
         });
         Assert.Empty(farAway);
     }
@@ -146,9 +148,71 @@ public class RoutesApiTests(ApiFactory factory)
             new GenerateRoutesRequest(Hk, ActivityType.Hiking, 10, ["unicorns"]), ApiFactory.Json)).StatusCode);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    [InlineData(100)]
+    public async Task UnsupportedNumericActivity_IsRejectedByPlanningSavingAndSearch(int unsupported)
+    {
+        var anonymous = factory.CreateClient();
+        var user = await factory.RegisterAndLoginAsync();
+        var activity = (ActivityType)unsupported;
+        var geometry = new GeoJsonLineString("LineString", [[15.8328, 50.2092], [15.85, 50.22], [15.8328, 50.2092]]);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await anonymous.PostAsJsonAsync("/api/planning/generate",
+            new GenerateRoutesRequest(Hk, activity, 10), ApiFactory.Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PostAsJsonAsync("/api/routes",
+            new SaveRouteRequest("Unsupported activity", null, activity, geometry), ApiFactory.Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await anonymous.GetAsync(
+            Invariant($"/api/routes/public?lat={Hk.Lat}&lon={Hk.Lon}&activity={unsupported}"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task HistoricalUnsupportedRoutes_AreHiddenWithoutChangingStoredDataOrAssociations()
+    {
+        var author = await factory.RegisterAndLoginAsync();
+        var viewer = await factory.CreateAuthenticatedClientAsync(DemoDataSeeder.DemoUserEmail);
+        var saved = await SaveSimpleRouteAsync(author, true);
+        Assert.Equal(HttpStatusCode.NoContent, (await viewer.PutAsync($"/api/routes/{saved.Id}/favorite", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await viewer.PutAsJsonAsync($"/api/routes/{saved.Id}/rating", new { value = 4 })).StatusCode);
+
+        // Simulate pre-existing data with a no-longer-supported enum string; never reinterpret or delete it.
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE routes SET activity_type = {"Unsupported"} WHERE id = {saved.Id}");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await author.GetAsync($"/api/routes/{saved.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await factory.CreateClient().GetAsync($"/api/routes/{saved.Id}")).StatusCode);
+        var mine = await author.GetAsync("/api/routes/mine").ReadAsync<List<RouteSummaryDto>>();
+        var publicRoutes = await factory.CreateClient().GetAsync(
+            Invariant($"/api/routes/public?lat={Hk.Lat}&lon={Hk.Lon}")).ReadAsync<List<RouteSummaryDto>>();
+        var favorites = await viewer.GetAsync("/api/favorites").ReadAsync<List<RouteSummaryDto>>();
+        Assert.DoesNotContain(mine, r => r.Id == saved.Id);
+        Assert.DoesNotContain(publicRoutes, r => r.Id == saved.Id);
+        Assert.DoesNotContain(favorites, r => r.Id == saved.Id);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await author.PatchAsJsonAsync($"/api/routes/{saved.Id}", new { name = "Changed" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await author.DeleteAsync($"/api/routes/{saved.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.PutAsJsonAsync($"/api/routes/{saved.Id}/rating", new { value = 5 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.PutAsync($"/api/routes/{saved.Id}/favorite", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await viewer.DeleteAsync($"/api/routes/{saved.Id}/favorite")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await viewer.DeleteAsync($"/api/routes/{saved.Id}/rating")).StatusCode);
+
+        Assert.False(await db.Routes.AnyAsync(r => r.Id == saved.Id));
+        Assert.False(await db.Favorites.AnyAsync(f => f.RouteId == saved.Id));
+        Assert.False(await db.Ratings.AnyAsync(r => r.RouteId == saved.Id));
+        Assert.False(await db.RoutePois.AnyAsync(p => p.RouteId == saved.Id));
+        Assert.Equal("Unsupported", await db.Database.SqlQuery<string>(
+            $"SELECT activity_type AS \"Value\" FROM routes WHERE id = {saved.Id}").SingleAsync());
+        Assert.Equal("Simple", await db.Routes.IgnoreQueryFilters().Where(r => r.Id == saved.Id).Select(r => r.Name).SingleAsync());
+        Assert.Equal(1, await db.Favorites.IgnoreQueryFilters().CountAsync(f => f.RouteId == saved.Id));
+        Assert.Equal(4, await db.Ratings.IgnoreQueryFilters().Where(r => r.RouteId == saved.Id).Select(r => r.Value).SingleAsync());
+        Assert.Equal(saved.PoiCount, await db.RoutePois.IgnoreQueryFilters().CountAsync(p => p.RouteId == saved.Id));
+    }
+
     private static Task<RouteDetailDto> SaveSimpleRouteAsync(HttpClient client, bool isPublic) =>
         client.PostAsJsonAsync("/api/routes",
-                new SaveRouteRequest("Simple", null, ActivityType.Cycling,
+                new SaveRouteRequest("Simple", null, ActivityType.Hiking,
                     new GeoJsonLineString("LineString", [[15.8328, 50.2092], [15.85, 50.22], [15.8328, 50.2092]]),
                     IsPublic: isPublic),
                 ApiFactory.Json)

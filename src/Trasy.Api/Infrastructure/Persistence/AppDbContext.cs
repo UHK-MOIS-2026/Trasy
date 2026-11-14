@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Trasy.Api.Modules.Community;
 using Trasy.Api.Modules.Identity;
 using Trasy.Api.Modules.Places;
+using Trasy.Api.Shared;
 
 namespace Trasy.Api.Infrastructure.Persistence;
 
@@ -41,6 +42,8 @@ internal sealed class SavedRouteConfiguration : IEntityTypeConfiguration<SavedRo
     public void Configure(EntityTypeBuilder<SavedRoute> b)
     {
         b.ToTable("routes");
+        // Keep unsupported historical rows intact, but filter them in SQL before enum conversion/materialization.
+        b.HasQueryFilter(r => r.ActivityType == ActivityType.Hiking);
         b.Property(r => r.Name).HasMaxLength(SavedRoute.NameMaxLength);
         b.Property(r => r.Description).HasMaxLength(SavedRoute.DescriptionMaxLength);
         b.Property(r => r.ActivityType).HasConversion<string>().HasMaxLength(20);
@@ -77,6 +80,7 @@ internal sealed class RoutePoiConfiguration : IEntityTypeConfiguration<RoutePoi>
     public void Configure(EntityTypeBuilder<RoutePoi> b)
     {
         b.ToTable("route_pois");
+        b.HasQueryFilter(x => x.Route.ActivityType == ActivityType.Hiking);
         b.HasKey(x => new { x.RouteId, x.PoiId });
         b.HasOne(x => x.Route).WithMany(r => r.Pois).HasForeignKey(x => x.RouteId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne(x => x.Poi).WithMany().HasForeignKey(x => x.PoiId).OnDelete(DeleteBehavior.Cascade);
@@ -88,6 +92,7 @@ internal sealed class FavoriteConfiguration : IEntityTypeConfiguration<Favorite>
     public void Configure(EntityTypeBuilder<Favorite> b)
     {
         b.ToTable("favorites");
+        b.HasQueryFilter(x => x.Route.ActivityType == ActivityType.Hiking);
         b.HasKey(x => new { x.UserId, x.RouteId });
         b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne(x => x.Route).WithMany(r => r.Favorites).HasForeignKey(x => x.RouteId).OnDelete(DeleteBehavior.Cascade);
@@ -100,6 +105,7 @@ internal sealed class RatingConfiguration : IEntityTypeConfiguration<Rating>
     {
         b.ToTable("ratings", t => t.HasCheckConstraint(
             "ck_ratings_value_range", $"value BETWEEN {Rating.MinValue} AND {Rating.MaxValue}"));
+        b.HasQueryFilter(x => x.Route.ActivityType == ActivityType.Hiking);
         b.HasKey(x => new { x.UserId, x.RouteId });
         b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne(x => x.Route).WithMany(r => r.Ratings).HasForeignKey(x => x.RouteId).OnDelete(DeleteBehavior.Cascade);

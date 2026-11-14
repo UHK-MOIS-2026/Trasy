@@ -37,6 +37,7 @@ public sealed class AiPlanningTests
         Assert.Equal("generate_routes", function.GetProperty("name").GetString());
         Assert.False(function.GetProperty("parameters").GetProperty("properties").TryGetProperty("latitude", out _));
         Assert.False(function.GetProperty("parameters").GetProperty("properties").TryGetProperty("alternatives", out _));
+        Assert.False(function.GetProperty("parameters").GetProperty("properties").TryGetProperty("activityType", out _));
         Assert.False(sent.GetProperty("think").GetBoolean());
         Assert.DoesNotContain("coordinates", sent.GetRawText());
     }
@@ -44,10 +45,9 @@ public sealed class AiPlanningTests
     [Theory]
     [InlineData("Chci výlet přírodou.")]
     [InlineData("Chci pěšky přírodou.")]
-    [InlineData("Chci 10 km přírodou.")]
     public async Task MissingParameters_AllowModelClarification_WithoutInventedRoutes(string prompt)
     {
-        await using var factory = new AiFactory("""{"message":{"role":"assistant","content":"Upřesni prosím aktivitu a délku trasy."}}""");
+        await using var factory = new AiFactory("""{"message":{"role":"assistant","content":"Upřesni prosím délku pěší trasy."}}""");
         var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", Request(prompt));
         var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -68,6 +68,33 @@ public sealed class AiPlanningTests
         Assert.Equal(AiPlanStatus.Ready, plan!.Status);
         Assert.Equal(10, plan.Parameters!.DistanceKm);
         Assert.Equal(3, plan.Candidates.Count);
+    }
+
+    [Fact]
+    public async Task HikingIsAutomatic_WhenPromptAndModelArgumentsOmitActivity()
+    {
+        await using var factory = new AiFactory(ToolResponse(args: """{"distanceKm":10,"preferences":["nature"]}"""));
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", Request("Chci 10 km přírodou."));
+        var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(AiPlanStatus.Ready, plan!.Status);
+        Assert.Equal(ActivityType.Hiking, plan.Parameters!.ActivityType);
+        Assert.All(plan.Candidates, c => Assert.Equal(ActivityType.Hiking, c.ActivityType));
+    }
+
+    [Fact]
+    public async Task OtherRequestedActivity_RequiresClarification_WithoutSilentlyGeneratingHiking()
+    {
+        await using var factory = new AiFactory("""{"message":{"role":"assistant","content":"Aplikace podporuje pouze pěší výlety. Chceš naplánovat pěší trasu?"}}""");
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", Request("Chci letět 10 km."));
+        var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
+        Assert.Equal(AiPlanStatus.NeedsClarification, plan!.Status);
+        Assert.Null(plan.Parameters);
+        Assert.Empty(plan.Candidates);
+        Assert.Equal(0, factory.Pois.Calls);
+        Assert.Contains("pouze pěší", plan.Message);
+        var system = Assert.Single(factory.Ollama.Requests).GetProperty("messages")[0].GetProperty("content").GetString();
+        Assert.Contains("Nikdy jinou aktivitu tiše nezaměňuj za pěší", system);
     }
 
     [Fact]
@@ -101,7 +128,7 @@ public sealed class AiPlanningTests
     [InlineData("generate_routes", """{"activityType":"Hiking","distanceKm":10,"preferences":[],"url":"https://evil.example"}""")]
     [InlineData("generate_routes", """{"activityType":"Flying","distanceKm":10,"preferences":[]}""")]
     [InlineData("generate_routes", """{"activityType":"0","distanceKm":10,"preferences":[]}""")]
-    [InlineData("generate_routes", """{"activityType":"Cycling","distanceKm":10,"preferences":[]}""")]
+    [InlineData("generate_routes", """{"activityType":"1","distanceKm":10,"preferences":[]}""")]
     [InlineData("generate_routes", """{"activityType":"Hiking","distanceKm":11,"preferences":[]}""")]
     [InlineData("generate_routes", """{"activityType":"Hiking","distanceKm":10000,"preferences":[]}""")]
     [InlineData("generate_routes", """{"activityType":"Hiking","distanceKm":10,"preferences":["secrets"]}""")]
@@ -180,9 +207,12 @@ public sealed class AiPlanningTests
         var text = Assert.Single(result.Content.OfType<TextContentBlock>());
         Assert.Equal(2, JsonDocument.Parse(text.Text).RootElement.GetArrayLength());
         Assert.Equal(2, factory.Pois.Calls);
-        arguments["activityType"] = "Flying";
-        var invalid = await mcp.CallToolAsync("generate_routes", arguments);
-        Assert.True(invalid.IsError);
+        foreach (var unsupported in new object[] { "Flying", "1", 1 })
+        {
+            arguments["activityType"] = unsupported;
+            var invalid = await mcp.CallToolAsync("generate_routes", arguments);
+            Assert.True(invalid.IsError);
+        }
         Assert.Equal(2, factory.Pois.Calls);
     }
 
@@ -193,6 +223,8 @@ public sealed class AiPlanningTests
         var actual = (await factory.CreateClient().GetStringAsync("/swagger/v1/swagger.json")).Replace("\r\n", "\n").Trim() + "\n";
         using var document = JsonDocument.Parse(actual);
         Assert.True(document.RootElement.GetProperty("paths").TryGetProperty("/api/ai/plan", out _));
+        var activity = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("ActivityType").GetProperty("enum");
+        Assert.Equal("Hiking", Assert.Single(activity.EnumerateArray()).GetString());
         if (Environment.GetEnvironmentVariable("UPDATE_OPENAPI") == "1")
         {
             var directory = new DirectoryInfo(AppContext.BaseDirectory);

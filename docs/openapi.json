@@ -12,7 +12,7 @@
           "AI planning"
         ],
         "summary": "Plan a trip from Czech text using a local LLM and MCP",
-        "description": "Prompt up to 2000 characters; activity and distance must be explicit. Start coordinates and alternative count come only from the form. NeedsClarification never includes route candidates.",
+        "description": "Hiking only. Prompt up to 2000 characters; distance must be explicit. Hiking activity is automatic. Start coordinates and alternative count come only from the form. NeedsClarification never includes route candidates.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -873,8 +873,7 @@
       },
       "ActivityType": {
         "enum": [
-          "Hiking",
-          "Cycling"
+          "Hiking"
         ],
         "type": "string"
       },

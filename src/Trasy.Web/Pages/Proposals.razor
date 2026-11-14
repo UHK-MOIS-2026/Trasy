@@ -59,7 +59,7 @@
                 <label for="clarified-prompt" class="card-label">Doplňte původní popis výletu</label>
                 <textarea id="clarified-prompt" rows="5" @bind="clarifiedPrompt" @bind:event="oninput" required maxlength="2000"
                           aria-describedby="clarification-help"></textarea>
-                <p id="clarification-help" class="muted small">Uveďte celé zadání včetně aktivity a délky v km. Start zůstává @State.PlannedStart.Name.</p>
+                <p id="clarification-help" class="muted small">Uveďte celé zadání včetně délky v km a případných zájmů. Start zůstává @State.PlannedStart.Name.</p>
                 @if (clarificationError is not null)
                 {
                     <p class="alert" role="alert">@clarificationError</p>
@@ -189,7 +189,7 @@
                     if (plan?.Status == "NeedsClarification")
                     {
                         State.RequestClarification(string.IsNullOrWhiteSpace(plan.Message)
-                            ? "Doplňte prosím aktivitu (pěšky nebo na kole) a délku trasy v kilometrech."
+                            ? "Doplňte prosím délku pěšího okruhu v kilometrech a případně co chcete vidět."
                             : plan.Message);
                         clarifiedPrompt = State.SubmittedPrompt;
                         return;

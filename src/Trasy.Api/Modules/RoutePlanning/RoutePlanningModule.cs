@@ -33,6 +33,8 @@ public sealed class RoutePlanningService(IRouteGenerator generator, IPoiProvider
     public async Task<IReadOnlyList<RouteCandidateDto>> GenerateAsync(GenerateRoutesRequest request, CancellationToken ct)
     {
         var errors = new ValidationErrors();
+        if (request.ActivityType != ActivityType.Hiking)
+            errors.Add("activityType", "Only Hiking is supported.");
         if (request.Start is null || !Geo.IsValidLatLon(request.Start.Lat, request.Start.Lon))
             errors.Add("start", "Valid start coordinates are required.");
         if (request.DistanceKm is < MinDistanceKm or > MaxDistanceKm)

@@ -50,7 +50,7 @@ public class OpenRouteServiceRouteGeneratorTests
             Respond(HttpStatusCode.NotFound, """{"error":{"code":2010,"message":"Could not find routable point"}}""")));
 
         await Assert.ThrowsAsync<DomainValidationException>(() => generator.GenerateLoopsAsync(
-            new RouteGenerationRequest(Geo.Point(50, 15), ActivityType.Cycling, 10_000, 1), default));
+            new RouteGenerationRequest(Geo.Point(50, 15), ActivityType.Hiking, 10_000, 1), default));
     }
 
     [Theory]
@@ -61,7 +61,7 @@ public class OpenRouteServiceRouteGeneratorTests
         var generator = CreateGenerator(new FakeHandler(_ => Respond(status, "oops")));
 
         var error = await Assert.ThrowsAsync<ExternalServiceException>(() => generator.GenerateLoopsAsync(
-            new RouteGenerationRequest(Geo.Point(50, 15), ActivityType.Cycling, 10_000, 1), default));
+            new RouteGenerationRequest(Geo.Point(50, 15), ActivityType.Hiking, 10_000, 1), default));
         Assert.Equal(transient, error.IsTransient);
     }
 

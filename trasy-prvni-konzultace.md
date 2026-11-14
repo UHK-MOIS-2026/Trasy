@@ -8,7 +8,6 @@ Aplikace bude sloužit k plánování pěších výletů. Na rozdíl od klasick�
 
 - výchozí místo,
 - požadovanou délku trasy,
-- druh aktivity,
 - případně preferované typy míst.
 
 Systém následně vytvoří několik vhodných tras v okolí, zobrazí je na mapě a doplní informace o zajímavých místech na trase.
@@ -300,14 +299,14 @@ Tím AI skutečně **ovládá aplikaci**, nikoli pouze odpovídá v chatbotu.
 
 Uživatel:
 
-> Najdi mi nejlépe hodnocenou cyklotrasu kolem Hradce do 40 km.
+> Najdi mi nejlépe hodnocený pěší okruh kolem Hradce do 15 km.
 
 AI převede požadavek na parametry:
 
 ```text
-activity = cycling
+activity = hiking
 location = Hradec Králové
-maxDistance = 40 km
+maxDistance = 15 km
 sort = rating
 ```
 
@@ -422,7 +421,6 @@ OpenStreetMap bude hlavním zdrojem geografických dat:
 
 - silnice,
 - cesty,
-- cyklostezky,
 - pěší cesty,
 - budovy,
 - řeky,
