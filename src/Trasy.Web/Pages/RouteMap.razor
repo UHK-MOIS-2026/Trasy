@@ -1,6 +1,9 @@
 @page "/mapa"
+@implements IDisposable
 @inject PlanState State
 @inject NavigationManager Nav
+@inject IHttpClientFactory HttpFactory
+@inject AuthenticationStateProvider AuthState
 
 <PageTitle>Výletník – trasa na mapě</PageTitle>
 
@@ -43,10 +46,41 @@
             }
 
             <div class="panel-actions">
-                <button type="button" class="btn btn-primary" disabled title="Uložení vyžaduje přihlášení">Uložit trasu</button>
-                <a href="zastavky" class="btn btn-outline">Upravit zastávky</a>
+                @if (State.SavedRouteId is null)
+                {
+                    <button type="button" class="btn btn-primary" disabled="@aiBusy" @onclick="StartSavingAsync">Uložit trasu</button>
+                }
+                else
+                {
+                    <a href="@($"trasy/{State.SavedRouteId}")" class="btn btn-primary">Otevřít uloženou trasu</a>
+                }
+                @if (!saving) { <a href="zastavky" class="btn btn-outline">Upravit zastávky</a> }
             </div>
-            <p class="wire-note">✎ Uložení (POST /api/routes) vyžaduje přihlášení – ve Výletníku zatím chybí.</p>
+
+            @if (State.SavedRouteId is not null)
+            {
+                <p class="save-success" role="status">Trasa je uložená ve vašem účtu.</p>
+            }
+            else if (showSaveForm)
+            {
+                <section class="save-box" aria-labelledby="save-title">
+                    <h3 id="save-title">Uložit trasu</h3>
+                    <label for="route-name">Název trasy</label>
+                    <input id="route-name" @bind="routeName" />
+                    <p class="field-help">Trasa se uloží jako soukromá. Zveřejnit ji můžete v detailu uložené trasy.</p>
+                    @if (saveError is not null)
+                    {
+                        <p class="alert" role="alert">@saveError</p>
+                    }
+                    <div class="panel-actions">
+                        <button type="button" class="btn btn-primary" disabled="@(saving || aiBusy)" @onclick="SaveAsync">
+                            @(saving ? "Ukládám…" : "Potvrdit uložení")
+                        </button>
+                        <button type="button" class="btn btn-outline" disabled="@(saving || aiBusy)" @onclick="CancelSaving">Zrušit</button>
+                    </div>
+                </section>
+            }
+            <AiCommandPanel PlanContext="true" Disabled="saving" OnCompleted="AiCompleted" OnBusyChanged="AiBusyChanged" />
             <a href="" class="small">+ Naplánovat nový výlet</a>
         </div>
     </div>
@@ -55,41 +89,151 @@
 @code {
     private MapScene? scene;
     private List<RoutePoiDto> stops = [];
+    private bool showSaveForm;
+    private bool saving;
+    private bool aiBusy;
+    private void AiBusyChanged(bool value) => aiBusy = value;
+    private void AiCompleted(AiCommandResponse response)
+    {
+        if (State.Selected is not { } route) return;
+        stops = State.AppliedStopIds.Select(id => (route.Pois ?? []).FirstOrDefault(p => p.Id == id)).OfType<RoutePoiDto>().ToList();
+        scene = new(State.PlannedStart.Point, [MapScenes.Route(route, State.SelectedIndex, true)], stops.Select(p => MapScenes.Poi(p, true)).ToList());
+        routeName = response.Route?.Name ?? Format.RouteTitle(route);
+        showSaveForm = false;
+    }
+    private bool disposed;
+    private readonly CancellationTokenSource lifetime = new();
+    private string routeName = "";
+    private string? saveError;
 
-    protected override void OnInitialized()
+    [SupplyParameterFromQuery(Name = "ulozit")]
+    public bool SaveAfterLogin { get; set; }
+
+    protected override async Task OnInitializedAsync()
     {
         if (State.Selected is not { } route)
         {
             Nav.NavigateTo("");
             return;
         }
-        var coordinates = route.Geometry.Coordinates ?? [];
-        // Order the chosen stops as they come along the loop (nearest route vertex).
-        stops = (route.Pois ?? [])
-            .Where(p => State.ChosenStops.Contains(p.Id))
-            .OrderBy(p => NearestVertex(coordinates, p.Location))
-            .ToList();
+        if (State.HasPendingStops)
+        {
+            Nav.NavigateTo("zastavky");
+            return;
+        }
+        stops = State.AppliedStopIds.Select(id => (route.Pois ?? []).FirstOrDefault(p => p.Id == id))
+            .OfType<RoutePoiDto>().ToList();
         scene = new MapScene(
             State.PlannedStart.Point,
             [MapScenes.Route(route, State.SelectedIndex, active: true)],
             stops.Select(p => MapScenes.Poi(p, chosen: true)).ToList());
+
+        routeName = Format.RouteTitle(route);
+        if (SaveAfterLogin && State.SavedRouteId is null)
+            await StartSavingAsync();
     }
 
-    private static int NearestVertex(double[][] coordinates, GeoPoint point)
+    private async Task StartSavingAsync()
     {
-        var best = 0;
-        var bestDistance = double.MaxValue;
-        for (var i = 0; i < coordinates.Length; i++)
+        if (aiBusy) return;
+        saveError = null;
+        var selected = State.Selected;
+        var revision = State.Revision;
+        var authentication = await AuthState.GetAuthenticationStateAsync();
+        if (disposed || revision != State.Revision || !ReferenceEquals(selected, State.Selected) || State.HasPendingStops) return;
+        if (authentication.User.Identity?.IsAuthenticated != true)
         {
-            var dLon = coordinates[i][0] - point.Lon;
-            var dLat = coordinates[i][1] - point.Lat;
-            var distance = dLon * dLon + dLat * dLat;
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                best = i;
-            }
+            Nav.NavigateTo("prihlaseni?returnUrl=mapa%3Fulozit%3Dtrue");
+            return;
         }
-        return best;
+
+        showSaveForm = true;
+    }
+
+    private void CancelSaving()
+    {
+        showSaveForm = false;
+        saveError = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (State.Selected is not { } route || saving || aiBusy) return;
+        if (State.HasPendingStops) { Nav.NavigateTo("zastavky"); return; }
+
+        var revision = State.Revision;
+        var selectedIndex = State.SelectedIndex;
+        bool IsCurrent() => !disposed && revision == State.Revision && selectedIndex == State.SelectedIndex
+            && ReferenceEquals(route, State.Selected) && !State.HasPendingStops;
+        saving = true;
+        saveError = null;
+        try
+        {
+            var request = new SaveRouteRequest(
+                string.IsNullOrWhiteSpace(routeName) ? null : routeName.Trim(),
+                null,
+                route.ActivityType,
+                route.Geometry,
+                route.DistanceMeters,
+                route.DurationSeconds,
+                route.ElevationGainMeters,
+                IsPublic: false);
+            using var response = await HttpFactory.CreateClient("Api").PostAsJsonAsync("api/routes", request, lifetime.Token);
+            if (!IsCurrent()) return;
+
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                if (AuthState is AuthStateProvider provider) provider.SetAnonymous();
+                Nav.NavigateTo("prihlaseni?returnUrl=mapa%3Fulozit%3Dtrue");
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var details = await ReadErrorAsync(response, lifetime.Token);
+                if (IsCurrent()) saveError = details;
+                return;
+            }
+
+            var saved = await response.Content.ReadFromJsonAsync<SavedRouteDto>(lifetime.Token);
+            if (!IsCurrent()) return;
+            if (saved is null || saved.Id == Guid.Empty)
+            {
+                saveError = "Backend vrátil neplatnou odpověď. Zkontrolujte uložené trasy a zkuste to znovu.";
+                return;
+            }
+
+            if (!State.TryMarkSaved(saved.Id, revision, selectedIndex, route)) return;
+            showSaveForm = false;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            if (IsCurrent()) saveError = "Výsledek uložení nelze ověřit. Před opakováním zkontrolujte seznam uložených tras.";
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            var problem = await response.Content.ReadFromJsonAsync<ApiProblemDetails>(ct);
+            var validation = problem?.Errors?.Values.SelectMany(messages => messages).FirstOrDefault();
+            return validation ?? problem?.Detail ?? problem?.Title ?? $"Trasu se nepodařilo uložit (chyba {(int)response.StatusCode}).";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return $"Trasu se nepodařilo uložit (chyba {(int)response.StatusCode}).";
+        }
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        lifetime.Cancel();
+        lifetime.Dispose();
     }
 }

@@ -109,18 +109,89 @@ public sealed class AiPlanningTests
     }
 
     [Fact]
-    public async Task ModelCanAskToChangeNamedStart_WithoutGeocodingOrGeneratingRoutes()
+    public async Task PromptStart_IsResolvedByGeocoderBeforeMcp_AndReturnedWithName()
     {
-        await using var factory = new AiFactory("""{"message":{"role":"assistant","content":"Vyber prosím Adršpach jako start ve formuláři."}}""");
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", Request("Chci pěšky 10 km z Adršpachu."));
+        await using var factory = new AiFactory(ToolResponse(args: """{"distanceKm":10,"preferences":[],"startPlace":"Adršpach"}"""));
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", new AiPlanRequest("Chci 10 km z Adršpachu."));
+        var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(AiPlanStatus.Ready, plan!.Status);
+        Assert.Equal("Adršpach", Assert.Single(factory.Geocoding.Queries));
+        Assert.Equal(50.62, plan.Parameters!.Start.Lat);
+        Assert.Equal(16.11, plan.Parameters.Start.Lon);
+        Assert.Equal("Adršpach, okres Náchod", plan.ResolvedStartName);
+        Assert.Equal(3, factory.Pois.Calls);
+        var schema = Assert.Single(factory.Ollama.Requests).GetProperty("tools")[0].GetProperty("function").GetProperty("parameters");
+        Assert.True(schema.GetProperty("properties").TryGetProperty("startPlace", out _));
+        Assert.Contains("startPlace", schema.GetProperty("required").EnumerateArray().Select(p => p.GetString()));
+        Assert.False(schema.GetProperty("properties").TryGetProperty("latitude", out _));
+    }
+
+    [Fact]
+    public async Task MapStart_RemainsAuthoritative_AndNeverCallsGeocoding()
+    {
+        await using var factory = new AiFactory(ToolResponse());
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", Request("Chci 10 km z Adršpachu."));
+        var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
+        Assert.Equal(AiPlanStatus.Ready, plan!.Status);
+        Assert.Equal(50.2092, plan.Parameters!.Start.Lat);
+        Assert.Empty(factory.Geocoding.Queries);
+        var schema = Assert.Single(factory.Ollama.Requests).GetProperty("tools")[0].GetProperty("function").GetProperty("parameters");
+        Assert.False(schema.GetProperty("properties").TryGetProperty("startPlace", out _));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task UnfoundOrAmbiguousPromptStart_RequiresClarificationWithoutRoutes(int results)
+    {
+        await using var factory = new AiFactory(ToolResponse(args: """{"distanceKm":10,"preferences":[],"startPlace":"Lhota"}"""));
+        factory.Geocoding.Results = Enumerable.Range(0, results).Select(i => new PlaceSearchResult($"Lhota {i}", 50, 15)).ToArray();
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", new AiPlanRequest("Chci 10 km z Lhoty."));
         var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
         Assert.Equal(AiPlanStatus.NeedsClarification, plan!.Status);
-        Assert.Contains("formuláři", plan.Message);
+        Assert.Null(plan.Parameters);
         Assert.Empty(plan.Candidates);
+        Assert.Null(plan.ResolvedStartName);
+        Assert.Equal(0, factory.Pois.Calls);
+    }
+
+    [Fact]
+    public async Task MissingPromptStart_DoesNotDefaultToPresetOrGeocode()
+    {
+        await using var factory = new AiFactory(ToolResponse(args: """{"distanceKm":10,"preferences":[]}"""));
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", new AiPlanRequest("Chci 10 km."));
+        var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
+        Assert.Equal(AiPlanStatus.NeedsClarification, plan!.Status);
+        Assert.Empty(factory.Geocoding.Queries);
         Assert.Equal(0, factory.Pois.Calls);
     }
 
     [Theory]
+    [InlineData("xy")]
+    [InlineData("a\nb")]
+    public async Task InvalidPlaceArgument_IsRejectedBeforeGeocoding(string place)
+    {
+        var args = JsonSerializer.Serialize(new { distanceKm = 10, preferences = Array.Empty<string>(), startPlace = place });
+        await using var factory = new AiFactory(ToolResponse(args: args));
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", new AiPlanRequest("Chci 10 km z Lhoty."));
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Empty(factory.Geocoding.Queries);
+        Assert.Equal(0, factory.Pois.Calls);
+    }
+
+    [Fact]
+    public async Task InvalidGeocoderCoordinates_AreNotSentToMcp()
+    {
+        await using var factory = new AiFactory(ToolResponse(args: """{"distanceKm":10,"preferences":[],"startPlace":"Adršpach"}"""));
+        factory.Geocoding.Results = [new("Adršpach", 999, 15)];
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", new AiPlanRequest("Chci 10 km z Adršpachu."));
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal(0, factory.Pois.Calls);
+    }
+
+    [Theory]
+    [InlineData("generate_routes", """{"distanceKm":10,"preferences":[],"startPlace":"Adršpach"}""")]
     [InlineData("delete_routes", """{"activityType":"Hiking","distanceKm":10,"preferences":[]}""")]
     [InlineData("generate_routes", """{"activityType":"Hiking","distanceKm":10,"preferences":[],"latitude":0,"longitude":0}""")]
     [InlineData("generate_routes", """{"activityType":"Hiking","distanceKm":10,"preferences":[],"start":{"lat":0,"lon":0}}""")]
@@ -194,7 +265,7 @@ public sealed class AiPlanningTests
             Endpoint = new("http://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
         }, http);
         await using var mcp = await McpClient.CreateAsync(transport);
-        var tool = Assert.Single(await mcp.ListToolsAsync());
+        var tool = Assert.Single(await mcp.ListToolsAsync(), t => t.Name == "generate_routes");
         Assert.Equal("generate_routes", tool.Name);
         Assert.True(tool.JsonSchema.GetProperty("properties").TryGetProperty("latitude", out _));
         var arguments = new Dictionary<string, object?>
@@ -243,6 +314,7 @@ public sealed class AiPlanningTests
     {
         public FakeOllama Ollama { get; } = new(json, status);
         public FakePois Pois { get; } = new();
+        public FakeGeocoding Geocoding { get; } = new();
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -255,6 +327,8 @@ public sealed class AiPlanningTests
             builder.UseSetting("Ai:McpEndpoint", "http://localhost/mcp");
             builder.ConfigureTestServices(services =>
             {
+                services.RemoveAll<IGeocodingProvider>();
+                services.AddSingleton<IGeocodingProvider>(Geocoding);
                 services.RemoveAll<IPoiProvider>();
                 services.AddSingleton<IPoiProvider>(Pois);
                 services.AddHttpClient("Ollama").ConfigurePrimaryHttpMessageHandler(() => Ollama);
@@ -270,6 +344,17 @@ public sealed class AiPlanningTests
         {
             Requests.Add(JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)).RootElement.Clone());
             return new(status) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private sealed class FakeGeocoding : IGeocodingProvider
+    {
+        public List<string?> Queries { get; } = [];
+        public IReadOnlyList<PlaceSearchResult> Results { get; set; } = [new("Adršpach, okres Náchod", 50.62, 16.11)];
+        public Task<IReadOnlyList<PlaceSearchResult>> SearchAsync(string? query, CancellationToken ct)
+        {
+            Queries.Add(query);
+            return Task.FromResult(Results);
         }
     }
 

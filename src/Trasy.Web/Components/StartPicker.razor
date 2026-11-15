@@ -1,0 +1,92 @@
+@implements IAsyncDisposable
+@inject PlanState State
+@inject IHttpClientFactory HttpFactory
+@inject IJSRuntime JS
+
+<fieldset class="start-picker">
+    <legend>Odkud vyrazíme?</legend>
+    @if (ShowSearch)
+    {
+    <label for="start-query">Adresa nebo název místa</label>
+    <div class="actions">
+        <input id="start-query" @bind="query" @bind:event="oninput" maxlength="200" placeholder="Např. Adršpach nebo ulice a město" onkeydown="if(event.key === 'Enter') event.preventDefault()" />
+        <button type="button" class="btn btn-outline" disabled="@searching" @onclick="SearchAsync">@(searching ? "Hledám…" : "Vyhledat")</button>
+        <button type="button" class="btn btn-outline" disabled="@locating" @onclick="LocateAsync">@(locating ? "Zjišťuji polohu…" : "Použít mou polohu")</button>
+    </div>
+    <p class="muted small">Vyhledání odešle adresu službě Nominatim / OpenStreetMap. Nezadávejte důvěrné údaje. Polohu zjišťujeme pouze na vaše vyžádání.</p>
+    @if (message is not null) { <p role="status">@message</p> }
+    @if (results.Count > 0)
+    {
+        <ul class="start-results">
+            @foreach (var result in results)
+            {
+                <li><button type="button" class="btn btn-outline" @onclick="() => Choose(result.Name, new(result.Lat, result.Lon))">@result.Name</button></li>
+            }
+        </ul>
+    }
+    }
+    <p><strong>Vybraný start: @State.Start.Name</strong><br /><span class="muted small">@Coordinates(State.Start.Point)</span></p>
+    <p class="small">Start můžete také vybrat kliknutím do mapy.</p>
+    <LeafletMap Class="start-map" Scene="Scene" OnPointClick="PickPoint" />
+    <p class="muted small">Vyhledávání: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></p>
+</fieldset>
+
+@code {
+    [Parameter] public bool ShowSearch { get; set; } = true;
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private string query = "";
+    private string? message;
+    private bool searching, locating, disposed;
+    private List<PlaceResult> results = [];
+    private readonly CancellationTokenSource lifetime = new();
+    private IJSObjectReference? module;
+    private GeoPoint? lastPoint;
+    private MapScene? scene;
+    private MapScene Scene {
+        get {
+            if (lastPoint != State.Start.Point) { lastPoint = State.Start.Point; scene = new(lastPoint, [], []); }
+            return scene!;
+        }
+    }
+    private static string Coordinates(GeoPoint p) => FormattableString.Invariant($"{p.Lat:F5}, {p.Lon:F5}");
+    private async Task Choose(string name, GeoPoint point) { State.SetStart(name, point); results.Clear(); message = null; await OnChanged.InvokeAsync(); }
+    private Task PickPoint(GeoPoint point) => Choose("Bod na mapě", point);
+    private async Task SearchAsync()
+    {
+        if (searching) return;
+        var text = query.Trim();
+        results.Clear();
+        if (text.Length < 3) { message = "Zadejte alespoň 3 znaky adresy nebo názvu místa."; return; }
+        searching = true; message = null;
+        try {
+            using var response = await HttpFactory.CreateClient("Api").GetAsync("api/places/search?q=" + Uri.EscapeDataString(text), lifetime.Token);
+            if (!response.IsSuccessStatusCode) { message = "Vyhledávání není dostupné. Zkuste to později nebo vyberte bod na mapě."; return; }
+            results = await response.Content.ReadFromJsonAsync<List<PlaceResult>>(lifetime.Token) ?? [];
+            if (results.Count == 0) message = "Žádné místo nenalezeno. Upřesněte adresu nebo vyberte bod na mapě.";
+        }
+        catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException) {
+            if (!disposed) message = "Vyhledávání se nezdařilo. Vyberte bod na mapě nebo zkuste hledat znovu.";
+        }
+        finally { searching = false; }
+    }
+    private async Task LocateAsync()
+    {
+        locating = true; message = null;
+        var originalStart = State.Start;
+        try {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/map.js");
+            var location = await module.InvokeAsync<LocationResult>("locate");
+            if (disposed || !ReferenceEquals(originalStart, State.Start)) return;
+            if (location.Error is not null) message = location.Error;
+            else { await Choose("Moje poloha", new(location.Lat, location.Lon)); message = $"Přesnost polohy přibližně {location.Accuracy:F0} m. Start můžete upravit kliknutím do mapy."; }
+        }
+        catch (JSException) { message = "Lokalizace není dostupná. Vyberte bod na mapě."; }
+        finally { locating = false; }
+    }
+    public async ValueTask DisposeAsync() {
+        disposed = true; lifetime.Cancel(); lifetime.Dispose();
+        if (module is not null) { try { await module.DisposeAsync(); } catch (JSDisconnectedException) { } }
+    }
+    private record PlaceResult(string Name, double Lat, double Lon);
+    private record LocationResult(double Lat, double Lon, double Accuracy, string? Error);
+}

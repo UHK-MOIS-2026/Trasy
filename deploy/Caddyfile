@@ -1,0 +1,59 @@
+{
+	admin off
+}
+
+# Health checks never depend on the public hostname, TLS or an ACME redirect.
+:8081 {
+	bind 127.0.0.1
+	respond /web-health "Healthy" 200
+	respond 404
+}
+
+# :80 for local HTTP; a public hostname enables Caddy's automatic HTTPS.
+{$SITE_ADDRESS} {
+	root * /srv
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	@internal path /mcp /mcp/* /swagger /swagger/*
+	handle @internal {
+		respond 404
+	}
+
+	handle /web-health {
+		respond "Healthy" 200
+	}
+
+	# Exclusive handles keep API errors out of the SPA fallback.
+	@backend path /api /api/* /health
+	handle @backend {
+		header Cache-Control no-store
+		reverse_proxy api:8080
+	}
+
+	# Missing framework/config/static assets must return 404, never index.html.
+	@assets path /_framework/* /_content/* /css/* /js/* /appsettings*.json /favicon.png /icon-192.png /Trasy.Web.styles.css
+	handle @assets {
+		route {
+			header Cache-Control no-cache
+			@configuration path /appsettings*.json /_framework/blazor.boot.json
+			header @configuration Cache-Control no-store
+			file_server {
+				precompressed br gzip
+			}
+		}
+	}
+
+	handle {
+		route {
+			try_files {path} /index.html
+			header Cache-Control no-store
+			file_server {
+				precompressed br gzip
+			}
+		}
+	}
+}

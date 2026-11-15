@@ -18,7 +18,7 @@
                 <p class="summary-text">@State.SubmittedPrompt</p>
             }
             <div class="pill-row">
-                <span class="chip">⚑ @State.PlannedStart.Name</span>
+                <span class="chip">⚑ @(State.SubmittedWithAi && !State.SubmittedUseMapStart && State.EffectiveParameters is null ? "Start podle promptu" : State.PlannedStart.Name)</span>
                 @if (State.EffectiveParameters is { } parameters)
                 {
                     <span class="chip">@Format.Activity(parameters.ActivityType) · cíl @Format.Km(parameters.DistanceKm * 1000)</span>
@@ -59,7 +59,7 @@
                 <label for="clarified-prompt" class="card-label">Doplňte původní popis výletu</label>
                 <textarea id="clarified-prompt" rows="5" @bind="clarifiedPrompt" @bind:event="oninput" required maxlength="2000"
                           aria-describedby="clarification-help"></textarea>
-                <p id="clarification-help" class="muted small">Uveďte celé zadání včetně délky v km a případných zájmů. Start zůstává @State.PlannedStart.Name.</p>
+                <p id="clarification-help" class="muted small">Uveďte celé zadání včetně délky v km a případných zájmů. @(State.SubmittedUseMapStart ? $"Start z mapy zůstává {State.PlannedStart.Name}." : "Doplňte také jednoznačné startovací místo včetně města nebo adresy.")</p>
                 @if (clarificationError is not null)
                 {
                     <p class="alert" role="alert">@clarificationError</p>
@@ -76,18 +76,23 @@
         }
         else if (State.Candidates is { } candidates)
         {
-            <h2 class="panel-title">@candidates.Count návrhy tras <small>seřazeno podle shody se zadáním</small></h2>
+            <AiCommandPanel PlanContext="true" OnCompleted="AiCompleted" OnBusyChanged="AiBusyChanged" />
+            <h2 class="panel-title">@candidates.Count návrhy tras <small>@(State.HasRecalculatedRoute ? "původní pořadí; vybraná varianta upravena přes zastávky" : "seřazeno podle shody se zadáním")</small></h2>
 
             @for (var i = 0; i < candidates.Count; i++)
             {
                 var index = i;
-                var route = candidates[i];
+                var route = i == State.SelectedIndex ? State.Selected! : candidates[i];
                 var active = index == State.SelectedIndex;
                 <article class="card route-card @(active ? "active" : null)" @onclick="() => Select(index)">
                     <header>
                         <TrailMark Color="@Format.RouteColor(index)" />
                         <h3>@Format.Letter(index) · @Format.RouteTitle(route)</h3>
-                        @if (route.Rank == 1)
+                        @if (active && State.HasRecalculatedRoute)
+                        {
+                            <span class="badge">Upravená trasa</span>
+                        }
+                        else if (route.Rank == 1 && !State.HasRecalculatedRoute)
                         {
                             <span class="badge">Nejlépe sedí</span>
                         }
@@ -104,7 +109,7 @@
                     </ul>
                     <p class="why"><strong>Po cestě:</strong> @Format.PoiPreview(route)</p>
                     <footer>
-                        <span class="muted small">shoda @route.Score % · @route.PoiCount míst u trasy</span>
+                        <span class="muted small">skóre @route.Score / 100 · @route.PoiCount míst u trasy</span>
                         @if (active)
                         {
                             <button type="button" class="btn btn-primary" @onclick="() => Nav.NavigateTo(StopsUrl)" @onclick:stopPropagation>Vybrat zastávky →</button>
@@ -122,7 +127,10 @@
     </aside>
 
     <section class="map-pane">
-        <LeafletMap Class="map-fill" Scene="scene" OnRouteClick="Select" />
+        @if (!State.SubmittedWithAi || State.SubmittedUseMapStart || State.EffectiveParameters is not null)
+        {
+            <LeafletMap Class="map-fill" Scene="scene" OnRouteClick="Select" />
+        }
         @if (State.Candidates is { Count: > 0 } list)
         {
             <div class="map-legend">
@@ -140,6 +148,9 @@
     private const string StopsUrl = "zastavky";
 
     private bool loading;
+    private bool aiBusy;
+    private void AiBusyChanged(bool value) => aiBusy = value;
+    private void AiCompleted(AiCommandResponse response) => BuildScene();
     private bool disposed;
     private int generation;
     private CancellationTokenSource? requestCancellation;
@@ -169,7 +180,7 @@
         requestCancellation = cancellation;
         loading = true;
         error = null;
-        scene = new MapScene(State.PlannedStart.Point, [], []);
+        scene = State.SubmittedWithAi && !State.SubmittedUseMapStart ? null : new MapScene(State.PlannedStart.Point, [], []);
         State.ClearResults();
         try
         {
@@ -177,7 +188,7 @@
             // Allow time for the local model's cold start; the backend has a shorter overall deadline.
             api.Timeout = TimeSpan.FromMinutes(4);
             using var response = State.SubmittedWithAi
-                ? await api.PostAsJsonAsync("api/ai/plan", new AiPlanRequest(State.SubmittedPrompt, State.PlannedStart.Point), cancellation.Token)
+                ? await api.PostAsJsonAsync("api/ai/plan", new AiPlanRequest(State.SubmittedPrompt, State.SubmittedUseMapStart ? State.PlannedStart.Point : null), cancellation.Token)
                 : await api.PostAsJsonAsync("api/planning/generate", State.ToRequest(), cancellation.Token);
             if (!IsCurrent(currentGeneration, revision)) return;
             if (response.IsSuccessStatusCode)
@@ -199,7 +210,7 @@
                         error = "AI plánování vrátilo neúplnou odpověď. Zkuste to znovu nebo použijte ruční plánování.";
                         return;
                     }
-                    State.SetResults(plan.Parameters, plan.Candidates, plan.Message);
+                    State.SetResults(plan.Parameters, plan.Candidates, plan.Message, plan.ResolvedStartName);
                 }
                 else
                 {
@@ -272,12 +283,14 @@
 
     private void Select(int index)
     {
+        if (aiBusy) return;
         State.SelectRoute(index);
         BuildScene();
     }
 
     private void Choose(int index)
     {
+        if (aiBusy) return;
         State.SelectRoute(index);
         Nav.NavigateTo(StopsUrl);
     }
@@ -285,7 +298,7 @@
     private void BuildScene()
     {
         if (State.Candidates is not { } candidates) return;
-        var routes = candidates.Select((c, i) => MapScenes.Route(c, i, i == State.SelectedIndex)).ToList();
+        var routes = candidates.Select((c, i) => MapScenes.Route(i == State.SelectedIndex ? State.Selected! : c, i, i == State.SelectedIndex)).ToList();
         var pois = (State.Selected?.Pois ?? []).Select(p => MapScenes.Poi(p, chosen: false)).ToList();
         scene = new MapScene(State.PlannedStart.Point, routes, pois);
     }

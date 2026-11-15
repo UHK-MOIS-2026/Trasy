@@ -14,6 +14,10 @@
     [Parameter] public int Zoom { get; set; } = 12;
     [Parameter] public MapScene? Scene { get; set; }
     [Parameter] public EventCallback<int> OnRouteClick { get; set; }
+    [Parameter] public EventCallback<GeoPoint> OnPointClick { get; set; }
+
+    [JSInvokable]
+    public Task PointClicked(double lat, double lon) => OnPointClick.InvokeAsync(new GeoPoint(lat, lon));
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

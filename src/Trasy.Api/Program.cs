@@ -20,7 +20,8 @@ builder.Services
 
 builder.Services
     .AddFrontendCors(builder.Configuration)
-    .AddPersistentDataProtection(builder.Configuration);
+    .AddPersistentDataProtection(builder.Configuration)
+    .AddProductionSecurity(builder.Configuration, builder.Environment);
 
 builder.Services.AddExceptionHandler<AppExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -68,6 +69,8 @@ if (app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment(
     app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 }
 
+if (app.Environment.IsProduction()) app.UseRateLimiter();
+
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -79,6 +82,7 @@ app.MapIdentityEndpoints();
 app.MapCommunityEndpoints();
 app.MapRoutePlanningEndpoints();
 app.MapAiEndpoints();
+app.MapPlacesEndpoints();
 
 app.Run();
 

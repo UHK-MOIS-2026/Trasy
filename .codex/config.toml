@@ -1,0 +1,9 @@
+# Project-scoped agents are discovered from .codex/agents/*.toml.
+# Keep the selected model, reasoning effort and permissions inherited.
+[agents]
+enabled = true
+# Up to four subagents in addition to the primary agent.
+max_concurrent_threads_per_session = 4
+
+[mcp_servers.openaiDeveloperDocs]
+url = "https://developers.openai.com/mcp"

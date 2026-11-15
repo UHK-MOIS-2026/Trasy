@@ -26,7 +26,7 @@ public sealed class OpenRouteServiceOptions
 /// Free tier limits: ~2 000 directions requests per day, 40 per minute (one request per alternative).
 /// </summary>
 public sealed class OpenRouteServiceRouteGenerator(HttpClient http, IOptions<OpenRouteServiceOptions> options)
-    : IRouteGenerator
+    : IRouteGenerator, IWaypointRouteGenerator
 {
     private const int UnroutablePointErrorCode = 2010;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -50,8 +50,38 @@ public sealed class OpenRouteServiceRouteGenerator(HttpClient http, IOptions<Ope
             },
         };
 
+        return await SendRouteAsync(body, request.Activity, "start", ct);
+    }
+
+    public Task<GeneratedRoute> GenerateThroughAsync(WaypointRouteRequest request, CancellationToken ct)
+    {
+        if (request.Coordinates.Count is < 2 or > 50 || request.Coordinates.Any(c => !Geo.IsValidLatLon(c.Y, c.X)))
+            throw new ArgumentException("Use 2 to 50 valid ordered coordinates.", nameof(request));
+        var body = new
+        {
+            coordinates = request.Coordinates.Select(c => new[] { c.X, c.Y }).ToArray(),
+            radiuses = request.Coordinates.Select(_ => RouteRecalculationService.MaxSnapDistanceMeters).ToArray(),
+            elevation = true,
+            instructions = false,
+        };
+        return SendRouteAsync(body, request.Activity, "stopIds", ct);
+    }
+
+    private async Task<GeneratedRoute> SendRouteAsync(object body, ActivityType activity, string field, CancellationToken ct)
+    {
+        try { return await SendRouteCoreAsync(body, activity, field, ct); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        { throw new ExternalServiceException("Routing překročil časový limit. Zkuste přepočet znovu.", true); }
+        catch (HttpRequestException)
+        { throw new ExternalServiceException("Routing není dostupný. Zkuste přepočet později.", true); }
+        catch (JsonException)
+        { throw new ExternalServiceException("Routing vrátil neplatnou odpověď."); }
+    }
+
+    private async Task<GeneratedRoute> SendRouteCoreAsync(object body, ActivityType activity, string field, CancellationToken ct)
+    {
         using var message = new HttpRequestMessage(HttpMethod.Post,
-            $"{options.Value.BaseUrl.TrimEnd('/')}/v2/directions/{Profile(request.Activity)}/geojson")
+            $"{options.Value.BaseUrl.TrimEnd('/')}/v2/directions/{Profile(activity)}/geojson")
         {
             Content = JsonContent.Create(body),
         };
@@ -61,12 +91,17 @@ public sealed class OpenRouteServiceRouteGenerator(HttpClient http, IOptions<Ope
         using var response = await http.SendAsync(message, ct);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowForErrorAsync(response, ct);
+            await ThrowForErrorAsync(response, field, ct);
         }
 
         var result = await response.Content.ReadFromJsonAsync<OrsResponse>(Json, ct);
         var feature = result?.Features is [var first, ..] ? first : null;
-        if (feature?.Geometry.Coordinates is not { Length: >= 2 } coordinates)
+        if (feature?.Geometry?.Coordinates is not { Length: >= 2 } coordinates ||
+            coordinates.Any(c => c is not { Length: >= 2 } || !Geo.IsValidLatLon(c[1], c[0])) ||
+            feature.Properties?.Summary is not { } summary ||
+            !double.IsFinite(summary.Distance) || summary.Distance <= 0 ||
+            !double.IsFinite(summary.Duration) || summary.Duration <= 0 ||
+            feature.Properties.Ascent is { } ascent && (!double.IsFinite(ascent) || ascent < 0))
         {
             throw new ExternalServiceException("openrouteservice returned no route.");
         }
@@ -85,7 +120,7 @@ public sealed class OpenRouteServiceRouteGenerator(HttpClient http, IOptions<Ope
         _ => throw new ArgumentOutOfRangeException(nameof(activity), activity, null),
     };
 
-    private static async Task ThrowForErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task ThrowForErrorAsync(HttpResponseMessage response, string field, CancellationToken ct)
     {
         OrsErrorResponse? error = null;
         try
@@ -97,16 +132,19 @@ public sealed class OpenRouteServiceRouteGenerator(HttpClient http, IOptions<Ope
             // Non-JSON error body (e.g. from a proxy).
         }
 
-        if (error?.Error?.Code == UnroutablePointErrorCode)
+        if (error?.Error?.Code == UnroutablePointErrorCode || field == "stopIds" && error?.Error?.Code == 2009)
         {
-            ValidationErrors.Throw("start", "No path or road was found near the start point.");
+            ValidationErrors.Throw(field, field == "start"
+                ? "No path or road was found near the start point."
+                : "Pro některý bod nebyla nalezena dostupná pěší cesta do 100 m. Upravte start nebo výběr zastávek.");
         }
 
         throw new ExternalServiceException(
             response.StatusCode == HttpStatusCode.TooManyRequests
                 ? "openrouteservice rate limit exceeded, try again later."
                 : $"openrouteservice failed ({(int)response.StatusCode}): {error?.Error?.Message ?? response.ReasonPhrase}",
-            isTransient: response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable);
+            isTransient: response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable
+                || field == "stopIds" && (int)response.StatusCode >= 500);
     }
 
     private sealed record OrsResponse(OrsFeature[] Features);

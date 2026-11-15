@@ -33,11 +33,11 @@ if (-not (Test-DockerRunning)) {
 }
 
 Write-Host "Building and starting database + API (first run downloads images, ~2-5 minutes)..."
-docker compose up -d --build --wait
+docker compose -f compose.development.yaml up -d --build --wait
 if ($LASTEXITCODE -ne 0) {
     Write-Host ""
     Write-Host "Last API log lines:" -ForegroundColor Yellow
-    docker compose logs --tail 40 api
+    docker compose -f compose.development.yaml logs --tail 40 api
     Fail "Backend did not start. Common causes: port 5073 or 5433 is already used by another program, or Docker has too little memory. See the log above."
 }
 
@@ -46,5 +46,5 @@ Write-Host "Backend is running." -ForegroundColor Green
 Write-Host "  API:            http://localhost:5073"
 Write-Host "  Swagger (docs): http://localhost:5073/swagger"
 Write-Host "  Demo login:     demo@trasy.demo / Demo123!  (also anna@trasy.demo, petr@trasy.demo)"
-Write-Host "  Stop:           stop-backend.cmd   (or: docker compose down)"
-Write-Host "  Logs:           docker compose logs -f api"
+Write-Host "  Stop:           stop-backend.cmd   (or: docker compose -f compose.development.yaml down)"
+Write-Host "  Logs:           docker compose -f compose.development.yaml logs -f api"

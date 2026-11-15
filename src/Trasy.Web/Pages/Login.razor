@@ -1,0 +1,78 @@
+@page "/prihlaseni"
+@inject AuthService Auth
+@inject AuthenticationStateProvider AuthState
+@inject NavigationManager Nav
+
+<PageTitle>Výletník – přihlášení</PageTitle>
+
+<div class="auth-page">
+    <section class="card auth-card">
+        <span class="tag">Uživatelský účet</span>
+        <h1>Přihlášení</h1>
+        <p class="muted">Přihlaste se, abyste mohli ukládat a spravovat své trasy.</p>
+
+        <EditForm Model="form" OnValidSubmit="SubmitAsync" FormName="login">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation-summary" />
+
+            <label for="login-email">E-mail</label>
+            <InputText id="login-email" type="email" autocomplete="email" @bind-Value="form.Email" />
+
+            <label for="login-password">Heslo</label>
+            <InputText id="login-password" type="password" autocomplete="current-password" @bind-Value="form.Password" />
+
+            @if (error is not null)
+            {
+                <p class="alert" role="alert">@error</p>
+            }
+
+            <button type="submit" class="btn btn-primary" disabled="@submitting">
+                @(submitting ? "Přihlašuji…" : "Přihlásit")
+            </button>
+        </EditForm>
+
+        <p class="auth-switch">Ještě nemáte účet? <a href="registrace">Zaregistrujte se</a>.</p>
+    </section>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    private readonly LoginForm form = new();
+    private bool submitting;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = AuthState is AuthStateProvider provider
+            ? await provider.RefreshAsync()
+            : await AuthState.GetAuthenticationStateAsync();
+        if (state.User.Identity?.IsAuthenticated == true)
+            Nav.NavigateTo(SafeReturnUrl());
+    }
+
+    private async Task SubmitAsync()
+    {
+        submitting = true;
+        try
+        {
+            error = null;
+            var result = await Auth.LogInAsync(form.Email.Trim(), form.Password);
+            if (result.Succeeded) Nav.NavigateTo(SafeReturnUrl());
+            else error = result.Error;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private string SafeReturnUrl() =>
+        !string.IsNullOrWhiteSpace(ReturnUrl)
+            && !ReturnUrl.StartsWith('/')
+            && !ReturnUrl.StartsWith('\\')
+            && !ReturnUrl.Contains(':')
+            && !ReturnUrl.Contains('\\')
+            ? ReturnUrl
+            : "";
+}

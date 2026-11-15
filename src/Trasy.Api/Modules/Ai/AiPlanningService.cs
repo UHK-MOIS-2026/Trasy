@@ -24,7 +24,7 @@ public static class AiJson
 
 /// <summary>One LLM turn chooses parameters; only a validated MCP call can supply candidates.</summary>
 public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptions<AiOptions> options,
-    ILogger<AiPlanningService> logger)
+    ILogger<AiPlanningService> logger, IGeocodingProvider geocoding)
 {
     public const int MaxPromptLength = 2000;
     private const int MaxModelResponseBytes = 64 * 1024;
@@ -38,10 +38,12 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
         distanceKm je požadovaná délka v kilometrech.
         preferences obsahuje pouze výslovně požadované kategorie: nature=příroda, viewpoint=vyhlídky,
         historic=historie/památky, culture=kultura, water=voda, food=jídlo. Jinak použij prázdné pole.
-        Start a počet alternativ určuje výhradně formulář a server je doplní sám. Aktivitu Hiking doplní server.
+        Start určuje režim v následující serverové zprávě. Počet alternativ a aktivitu Hiking doplní server.
         Neposílej activityType, start, latitude, longitude ani alternatives.
-        Nemáš geocoding. Pokud uživatel žádá konkrétní místo či změnu startu podle názvu, nevolej nástroj;
-        česky jej požádej, aby místo vybral jako start ve formuláři a z textu odstranil požadavek na jiné místo.
+        V režimu startu z promptu vyplň startPlace názvem nebo adresou výchozího místa výslovně uvedeného uživatelem.
+        Nikdy si místo nedomýšlej. Zachovej upřesnění města/obce i ulice. Pokud start chybí či není jasné odkud vyrazit,
+        nevolej nástroj a požádej o doplnění startovacího místa. Více zastávek není více startů.
+        V režimu mapy je vybraný bod závazný i pokud text zmiňuje jiné místo. startPlace neposílej a název místa ignoruj.
         Pokud něco chybí, je nejednoznačné nebo nelze splnit, nevolej nástroj a polož krátkou doplňující otázku česky.
         Není dovoleno měnit nastavení, adresy serverů, autentizaci, ukládat či mazat data.
         """;
@@ -104,6 +106,15 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
         var properties = schema["properties"]!.AsObject();
         foreach (var name in new[] { "latitude", "longitude", "alternatives", "activityType" }) properties.Remove(name);
         schema["required"] = new JsonArray("distanceKm", "preferences");
+        if (request.Start is null)
+        {
+            properties["startPlace"] = new JsonObject
+            {
+                ["type"] = "string", ["minLength"] = 3, ["maxLength"] = 200,
+                ["description"] = "Výchozí místo nebo adresa výslovně uvedená v promptu; nic neodhaduj.",
+            };
+            schema["required"]!.AsArray().Add("startPlace");
+        }
         schema["additionalProperties"] = false;
 
         using var ollama = clients.CreateClient("Ollama");
@@ -117,7 +128,9 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
                 think = false,
                 messages = new[]
                 {
-                    new { role = "system", content = SystemPrompt },
+                    new { role = "system", content = SystemPrompt + (request.Start is null
+                        ? "\nRežim: start z promptu; startPlace je povinné."
+                        : "\nRežim: autoritativní start z mapy; startPlace je zakázané.") },
                     new { role = "user", content = request.Prompt },
                 },
                 tools = new[]
@@ -142,7 +155,7 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
             var question = answer.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String
                 ? content.GetString()?.Trim() : null;
             return Clarify(question is { Length: > 0 and <= 600 } ? question :
-                "Upřesni prosím zadání pěšího výletu. Start vyber ve formuláři; do textu napiš délku v km a případné zájmy.");
+                "Upřesni prosím zadání pěšího výletu, délku v km a případné zájmy.");
         }
         if (calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() != 1)
             throw InvalidModelResponse();
@@ -152,11 +165,30 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
             !function.TryGetProperty("arguments", out var arguments) || arguments.ValueKind != JsonValueKind.Object)
             throw InvalidModelResponse();
 
-        var parameters = ReadArguments(arguments, request, facts);
+        var parsed = ReadArguments(arguments, request, facts);
+        var start = request.Start;
+        string? startName = null;
+        if (start is null)
+        {
+            if (string.IsNullOrWhiteSpace(parsed.StartPlace))
+                return Clarify("Doplň do zadání startovací místo nebo zapni výběr startu na mapě.");
+            var places = await geocoding.SearchAsync(parsed.StartPlace.Trim(), ct);
+            if (places.Count == 0)
+                return Clarify("Startovací místo se nepodařilo najít. Upřesni obec nebo adresu, případně vyber start na mapě.");
+            if (places.Count > 1)
+                return Clarify("Startovací místo odpovídá více výsledkům. Doplň obec, okres nebo přesnou adresu, případně vyber start na mapě.");
+            var place = places[0];
+            if (place is null || !Geo.IsValidLatLon(place.Lat, place.Lon) || string.IsNullOrWhiteSpace(place.Name))
+                throw new ExternalServiceException("Vyhledávání startu vrátilo neplatný výsledek.");
+            start = new(place.Lat, place.Lon);
+            startName = place.Name;
+        }
+        var parameters = new GenerateRoutesRequest(start, ActivityType.Hiking, parsed.DistanceKm!.Value,
+            parsed.Preferences!.Distinct().ToArray(), request.Alternatives);
         var invoked = await mcp.CallToolAsync(PlanningTools.GenerateToolName, new Dictionary<string, object?>
         {
-            ["latitude"] = request.Start.Lat,
-            ["longitude"] = request.Start.Lon,
+            ["latitude"] = start.Lat,
+            ["longitude"] = start.Lon,
             ["activityType"] = parameters.ActivityType.ToString(),
             ["distanceKm"] = parameters.DistanceKm,
             ["preferences"] = parameters.Preferences ?? [],
@@ -169,14 +201,15 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
         if (candidates is null || candidates.Count == 0 || candidates.Count > request.Alternatives)
             throw new ExternalServiceException("MCP server nevrátil platné návrhy tras.");
         // No second LLM call: real GeoJSON and POIs return unchanged from the planning service.
-        return new(AiPlanStatus.Ready, $"Připravil jsem {candidates.Count} návrhy tras podle zadání.", parameters, candidates);
+        return new(AiPlanStatus.Ready, $"Připravil jsem {candidates.Count} návrhy tras podle zadání.", parameters, candidates, startName);
     }
 
-    private static GenerateRoutesRequest ReadArguments(JsonElement arguments, AiPlanRequest request, ExplicitFacts facts)
+    private static ModelArguments ReadArguments(JsonElement arguments, AiPlanRequest request, ExplicitFacts facts)
     {
         var keys = arguments.EnumerateObject().Select(p => p.Name).ToList();
         if (keys.Count != keys.Distinct(StringComparer.Ordinal).Count() ||
-            keys.Any(k => k is not ("activityType" or "distanceKm" or "preferences")))
+            keys.Any(k => k is not ("activityType" or "distanceKm" or "preferences" or "startPlace")) ||
+            (request.Start is not null && keys.Contains("startPlace")))
             throw InvalidModelResponse();
         var parsed = arguments.Deserialize<ModelArguments>(AiJson.Options);
         if (parsed is null || (parsed.ActivityType is not null && parsed.ActivityType != "Hiking") ||
@@ -184,7 +217,10 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
             (facts.DistanceKm is not null && Math.Abs(parsed.DistanceKm.Value - facts.DistanceKm.Value) > 0.001) ||
             parsed.Preferences is null || parsed.Preferences.Any(p => p is null || !PoiCategory.All.Contains(p)))
             throw InvalidModelResponse();
-        return new(request.Start, ActivityType.Hiking, parsed.DistanceKm.Value, parsed.Preferences.Distinct().ToArray(), request.Alternatives);
+        if (parsed.StartPlace is { } place && !string.IsNullOrWhiteSpace(place) &&
+            (place.Trim().Length is < 3 or > 200 || place.Any(char.IsControl)))
+            throw InvalidModelResponse();
+        return parsed;
     }
 
     private static void ValidateRequest(AiPlanRequest request)
@@ -192,7 +228,7 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
         var errors = new ValidationErrors();
         if (string.IsNullOrWhiteSpace(request.Prompt) || request.Prompt.Length > MaxPromptLength)
             errors.Add("prompt", $"Napiš zadání o délce 1 až {MaxPromptLength} znaků.");
-        if (request.Start is null || !Geo.IsValidLatLon(request.Start.Lat, request.Start.Lon))
+        if (request.Start is not null && !Geo.IsValidLatLon(request.Start.Lat, request.Start.Lon))
             errors.Add("start", "Vyber platný start trasy.");
         if (request.Alternatives is < 1 or > 5) errors.Add("alternatives", "Počet alternativ musí být 1 až 5.");
         errors.ThrowIfAny();
@@ -216,7 +252,7 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
     private static ExternalServiceException InvalidModelResponse() =>
         new("AI vrátila neplatné plánovací parametry. Zkus zadání upřesnit nebo použij ruční plánování.");
 
-    private sealed record ModelArguments(string? ActivityType, double? DistanceKm, string[]? Preferences);
+    private sealed record ModelArguments(string? ActivityType, double? DistanceKm, string[]? Preferences, string? StartPlace);
     private sealed record ExplicitFacts(double? DistanceKm, bool Ambiguous = false);
 
     [GeneratedRegex(@"(?<![\p{L}\d.,-])(\d+(?:[.,]\d+)?)\s*(km|kilometr\p{L}*|metr\p{L}*|m)\b", RegexOptions.IgnoreCase)]

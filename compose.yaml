@@ -1,27 +1,21 @@
-# Trasy local environment: PostgreSQL + PostGIS and the API.
-#
-#   Everything (frontend developers):  docker compose up -d --build --wait   → API on http://localhost:5073
-#   DB only (backend developers):      docker compose up -d --wait db        → then `dotnet run` the API on the host
-#   Stop:                              docker compose down
-#   Reset all data:                    docker compose down -v
-#
-# Optional settings (e.g. ORS_API_KEY) are read from a .env file next to this one – see .env.example.
-name: trasy
+# Production-shaped stack: published Blazor frontend + same-origin proxy, API and PostGIS.
+# One-time setup: copy .env.example to .env and choose POSTGRES_PASSWORD.
+# Start: docker compose up -d       Rebuild changed sources: docker compose up -d --build
+# Native Ollama remains on the host. Development/demo: ./start-backend.sh or start-backend.cmd.
+name: trasy-production
 
 services:
   db:
     image: postgis/postgis:17-3.5
-    # The image is published for amd64 only; Apple Silicon Macs run it via emulation (Rosetta) instead of failing.
+    # This PostGIS tag is amd64-only; Docker Desktop emulates it on Apple Silicon.
     platform: linux/amd64
     environment:
       POSTGRES_DB: trasy
       POSTGRES_USER: trasy
-      POSTGRES_PASSWORD: trasy
-    ports:
-      # Host port 5433 avoids clashes with a locally installed PostgreSQL or other projects on 5432.
-      - "5433:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting production}
     volumes:
-      - trasy-db:/var/lib/postgresql/data
+      - db:/var/lib/postgresql/data
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U trasy -d trasy"]
       interval: 5s
@@ -33,31 +27,74 @@ services:
       context: .
       dockerfile: src/Trasy.Api/Dockerfile
     environment:
-      # Development = Swagger UI, demo data, CORS for any http://localhost:<port> frontend.
-      ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__Default: Host=db;Port=5432;Database=trasy;Username=trasy;Password=trasy
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Default: Host=db;Port=5432;Database=trasy;Username=trasy
+      # Separate password avoids connection-string parsing problems with punctuation.
+      DatabaseConnectionPassword: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting production}
+      Database__ApplyMigrationsOnStartup: "true"
+      Database__SeedDemoData: "false"
+      Swagger__Enabled: "false"
+      Cors__AllowAnyLocalhost: "false"
+      Security__RequireHttps: ${REQUIRE_HTTPS:-false}
       Routing__OpenRouteService__ApiKey: ${ORS_API_KEY:-}
-      # Ollama runs natively on the host to use Apple Silicon GPU acceleration.
       Ai__Ollama__BaseUrl: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       Ai__Ollama__Model: ${OLLAMA_MODEL:-qwen3:8b}
-      # MCP calls stay inside this API container.
       Ai__McpEndpoint: http://localhost:8080/mcp
-    ports:
-      - "5073:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
-      - trasy-keys:/keys
-    restart: on-failure:3
+      - keys:/keys
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     healthcheck:
-      # The runtime image has no curl; bash can speak HTTP over /dev/tcp.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
       interval: 5s
       timeout: 3s
       retries: 30
       start_period: 10s
 
+  web:
+    build:
+      context: .
+      dockerfile: src/Trasy.Web/Dockerfile
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_HTTP_PORT:-8080}:80"
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_HTTPS_PORT:-8443}:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8081/web-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  importer:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: tools/Trasy.OsmImport/Dockerfile
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ConnectionStrings__Default: Host=db;Port=5432;Database=trasy;Username=trasy
+      DatabaseConnectionPassword: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before starting production}
+    volumes:
+      - ./data/osm:/data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
-  trasy-db:
-  trasy-keys:
+  db:
+  keys:
+  caddy-data:
+  caddy-config:

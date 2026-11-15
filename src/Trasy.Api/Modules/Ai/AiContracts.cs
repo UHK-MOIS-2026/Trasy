@@ -3,7 +3,7 @@ using Trasy.Api.Shared;
 
 namespace Trasy.Api.Modules.Ai;
 
-public record AiPlanRequest(string Prompt, GeoPoint Start, int Alternatives = 3);
+public record AiPlanRequest(string Prompt, GeoPoint? Start = null, int Alternatives = 3);
 
 public enum AiPlanStatus { Ready, NeedsClarification }
 
@@ -11,7 +11,8 @@ public record AiPlanResponse(
     AiPlanStatus Status,
     string Message,
     GenerateRoutesRequest? Parameters,
-    IReadOnlyList<RouteCandidateDto> Candidates);
+    IReadOnlyList<RouteCandidateDto> Candidates,
+    string? ResolvedStartName = null);
 
 public sealed class AiOptions
 {

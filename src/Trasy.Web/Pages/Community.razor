@@ -1,0 +1,130 @@
+@page "/komunita"
+@implements IDisposable
+@inject PlanState State
+@inject RouteApi Api
+
+<PageTitle>Výletník – komunitní trasy</PageTitle>
+
+<div class="page-narrow">
+    <h1>Komunitní trasy</h1>
+    <p>Najděte veřejné pěší trasy se startem v okolí vybraného místa.</p>
+    <StartPicker OnChanged="StartChanged" />
+    <AiCommandPanel />
+    <form class="card" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <fieldset disabled="@loading">
+            <legend>Filtry tras</legend>
+            <div class="refine">
+                <label>Okolí (km)
+                    <input type="number" @bind="radiusKm" min="0.1" step="0.1" required />
+                </label>
+                <label>Délka od (km)
+                    <input type="number" @bind="minLengthKm" min="0" step="0.1" />
+                </label>
+                <label>Délka do (km)
+                    <input type="number" @bind="maxLengthKm" min="0" step="0.1" />
+                </label>
+                <label>Seřadit podle
+                    <select @bind="sort">
+                        <option value="Rating">Nejlepšího hodnocení</option>
+                        <option value="Distance">Vzdálenosti startu</option>
+                        <option value="Newest">Nejnovějších</option>
+                    </select>
+                </label>
+            </div>
+            <button type="submit" class="btn btn-primary">@(loading ? "Hledám…" : "Vyhledat trasy")</button>
+        </fieldset>
+    </form>
+    @if (message is not null)
+    {
+        <p class="alert" role="alert">@message</p>
+    }
+    @if (loading)
+    {
+        <p role="status">Načítám veřejné trasy…</p>
+    }
+    else if (routes is not null)
+    {
+        <p class="muted small">@searchSummary</p>
+        @if (routes.Count == 0)
+        {
+            <p role="status">Žádné trasy neodpovídají hledání. Zvětšete okolí nebo upravte délku.</p>
+        }
+        else
+        {
+            <RouteList Routes="routes" />
+            @if (routes.Count == ResultLimit)
+            {
+                <p class="muted small">Zobrazeno nejvýše @ResultLimit tras. Pro přesnější výběr zmenšete okolí nebo upravte délku.</p>
+            }
+        }
+    }
+</div>
+
+@code {
+    private const int ResultLimit = 50;
+    private double radiusKm = 10;
+    private double? minLengthKm, maxLengthKm;
+    private string sort = "Rating";
+    private string? message, searchSummary;
+    private bool loading, disposed;
+    private List<RouteSummaryDto>? routes;
+    private CancellationTokenSource? request;
+
+    protected override Task OnInitializedAsync() => SearchAsync();
+
+    private void StartChanged()
+    {
+        request?.Cancel();
+        routes = null;
+        loading = false;
+        message = "Místo se změnilo. Stiskněte Vyhledat trasy.";
+    }
+
+    private async Task SearchAsync()
+    {
+        request?.Cancel();
+        request?.Dispose();
+        var current = request = new CancellationTokenSource();
+        routes = null;
+        message = null;
+        if (!double.IsFinite(radiusKm) || radiusKm <= 0 ||
+            minLengthKm is { } min && (!double.IsFinite(min) || min < 0) ||
+            maxLengthKm is { } max && (!double.IsFinite(max) || max < 0) ||
+            minLengthKm > maxLengthKm)
+        {
+            message = "Zadejte kladné okolí a nezáporné délky. Délka od nesmí být větší než délka do.";
+            loading = false;
+            return;
+        }
+        loading = true;
+        var start = State.Start;
+        var path = FormattableString.Invariant($"api/routes/public?Lat={start.Point.Lat}&Lon={start.Point.Lon}&RadiusKm={radiusKm}&Activity=Hiking&Sort={sort}&Take={ResultLimit}");
+        if (minLengthKm is { } minimum) path += FormattableString.Invariant($"&MinLengthKm={minimum}");
+        if (maxLengthKm is { } maximum) path += FormattableString.Invariant($"&MaxLengthKm={maximum}");
+        try
+        {
+            var found = await Api.GetAsync<List<RouteSummaryDto>>(path, current.Token);
+            if (!disposed && ReferenceEquals(request, current) && !current.IsCancellationRequested)
+            {
+                routes = found;
+                searchSummary = $"Výsledky pro {start.Name}, okolí {Format.Km(radiusKm * 1000)}.";
+            }
+        }
+        catch (RouteApiException e)
+        {
+            if (!disposed && ReferenceEquals(request, current) && !current.IsCancellationRequested) message = e.Message;
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (!disposed && ReferenceEquals(request, current)) loading = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        request?.Cancel();
+        request?.Dispose();
+    }
+}

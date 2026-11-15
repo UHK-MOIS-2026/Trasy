@@ -9,6 +9,7 @@ export function init(el, lat, lon, zoom, interactive, dotnet) {
     }).setView([lat, lon], zoom);
     // 'wire-tiles' mutes the tiles in CSS so the map looks like a wireframe backdrop.
     L.tileLayer(TILE_URL, { maxZoom: 19, attribution: ATTRIBUTION, className: 'wire-tiles' }).addTo(map);
+    if (interactive) map.on('click', e => { const p = e.latlng.wrap(); if (Math.abs(p.lat) <= 90) dotnet.invokeMethodAsync('PointClicked', p.lat, p.lng); });
     el._vyletnik = { map, layer: L.layerGroup().addTo(map), dotnet };
 }
 
@@ -43,10 +44,24 @@ export function render(el, scene) {
         bounds.extend([scene.start.lat, scene.start.lon]);
     }
 
-    if (scene.fit && bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40] });
+    if (scene.fit && bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40], maxZoom: routes.length ? 19 : 15 });
 }
 
 export function dispose(el) {
     el._vyletnik?.map.remove();
     delete el._vyletnik;
+}
+
+// Location is requested only after an explicit user action. Coordinates stay in the browser until planning.
+export function locate() {
+    return new Promise(resolve => {
+        if (!navigator.geolocation || !window.isSecureContext) {
+            resolve({ error: 'Lokalizace vyžaduje HTTPS nebo localhost a podporovaný prohlížeč.' });
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            p => resolve({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy }),
+            e => resolve({ error: e.code === 1 ? 'Přístup k poloze byl zamítnut. Povolte jej v prohlížeči nebo vyberte bod na mapě.' : e.code === 3 ? 'Zjišťování polohy trvalo příliš dlouho. Zkuste to znovu.' : 'Polohu se nepodařilo zjistit. Vyberte bod na mapě.' }),
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    });
 }

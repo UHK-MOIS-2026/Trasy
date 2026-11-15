@@ -1,0 +1,54 @@
+# Standalone Development/demo configuration (not a merge override).
+# Start: docker compose -f compose.development.yaml up -d --build --wait
+# Retains the original project and volume names so existing local data is preserved.
+name: trasy
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: trasy
+      POSTGRES_USER: trasy
+      POSTGRES_PASSWORD: trasy
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - trasy-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trasy -d trasy"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: src/Trasy.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Default: Host=db;Port=5432;Database=trasy;Username=trasy;Password=trasy
+      Routing__OpenRouteService__ApiKey: ${ORS_API_KEY:-}
+      Ai__Ollama__BaseUrl: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      Ai__Ollama__Model: ${OLLAMA_MODEL:-qwen3:8b}
+      Ai__McpEndpoint: http://localhost:8080/mcp
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:5073:8080"
+    volumes:
+      - trasy-keys:/keys
+    restart: on-failure:3
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+volumes:
+  trasy-db:
+  trasy-keys:

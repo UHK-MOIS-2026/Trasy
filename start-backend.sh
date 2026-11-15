@@ -28,10 +28,10 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 echo "Building and starting database + API (first run downloads images, ~2-5 minutes)..."
-if ! docker compose up -d --build --wait; then
+if ! docker compose -f compose.development.yaml up -d --build --wait; then
   echo
   echo "Last API log lines:"
-  docker compose logs --tail 40 api
+  docker compose -f compose.development.yaml logs --tail 40 api
   fail "Backend did not start. Common causes: port 5073 or 5433 is already used by another program, or Docker has too little memory. See the log above."
 fi
 
@@ -41,6 +41,6 @@ Backend is running.
   API:            http://localhost:5073
   Swagger (docs): http://localhost:5073/swagger
   Demo login:     demo@trasy.demo / Demo123!  (also anna@trasy.demo, petr@trasy.demo)
-  Stop:           ./stop-backend.sh   (or: docker compose down)
-  Logs:           docker compose logs -f api
+  Stop:           ./stop-backend.sh   (or: docker compose -f compose.development.yaml down)
+  Logs:           docker compose -f compose.development.yaml logs -f api
 EOF

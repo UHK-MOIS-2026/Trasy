@@ -1,0 +1,333 @@
+@implements IDisposable
+@inject PlanState State
+@inject AuthStateProvider Auth
+@inject IHttpClientFactory HttpFactory
+@inject NavigationManager Nav
+
+<section class="ai-command-panel card" aria-labelledby="@(inputId + "-title")">
+    <h2 id="@(inputId + "-title")">Pokračovat pomocí AI</h2>
+    <p class="muted small">@ContextLabel</p>
+    @if (PlanContext && State.HasPendingStops)
+    {
+        <p role="status">Nejprve potvrďte přepočet zastávek nebo obnovte původní okruh.</p>
+    }
+    <form @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+        <label for="@inputId">Co mám s trasou udělat?</label>
+        <textarea id="@inputId" rows="2" value="@prompt" @oninput="DraftChanged" required maxlength="2000"
+                  disabled="@(busy || Disabled || PlanContext && State.HasPendingStops)"
+                  aria-describedby="@(inputId + "-help")"
+                  placeholder="Např. ulož ji jako Výlet do lesa"></textarea>
+        <p id="@(inputId + "-help")" class="muted small">Pište jeden příkaz najednou. Můžete také přejmenovat či zveřejnit vlastní trasu, hodnotit cizí veřejnou trasu nebo najít veřejné trasy v okolí. Smazání vždy vyžaduje další potvrzení.</p>
+        <div class="actions">
+            <button type="submit" class="btn btn-primary" disabled="@(busy || Disabled || PlanContext && State.HasPendingStops)">@(busy ? "Zpracovávám…" : "Provést příkaz")</button>
+            @if (busy) { <button type="button" class="btn btn-outline" @onclick="CancelRequest">Zrušit čekání</button> }
+        </div>
+    </form>
+    @if (error is not null) { <p class="alert" role="alert">@error</p> }
+    @if (notice is not null) { <p role="status">@notice</p> }
+    @if (needsLogin)
+    {
+        <p><a class="btn btn-primary" href="@LoginUrl">Přihlásit se</a> Po přihlášení odešlete příkaz znovu; sám se neprovede.</p>
+    }
+    @if (confirmationToken is not null)
+    {
+        <div class="alert ai-command-confirmation" role="alert">
+            <h3>Potvrdit smazání trasy</h3>
+            <p>@confirmationMessage</p>
+            <p>Smazání nelze vrátit.</p>
+            <button type="button" class="btn btn-primary" disabled="@(busy || Disabled)" @onclick="ConfirmDeleteAsync">Ano, smazat trasu</button>
+            <button type="button" class="btn btn-outline" disabled="@busy" @onclick="CancelConfirmation">Zrušit smazání</button>
+        </div>
+    }
+    @if (history.Count > 0)
+    {
+        <ol class="ai-command-history" aria-label="Poslední příkazy" aria-live="polite">
+            @foreach (var turn in history)
+            {
+                <li><p><strong>Vy:</strong> @turn.Prompt</p><p><strong>Výletník:</strong> @turn.Message</p></li>
+            }
+        </ol>
+    }
+    @if (searchResults is not null)
+    {
+        <section class="ai-command-results" aria-label="Nalezené veřejné trasy">
+            <h3>Nalezené veřejné trasy</h3>
+            @if (searchResults.Count == 0) { <p>Žádné veřejné trasy neodpovídají zadání.</p> }
+            else
+            {
+                <p class="muted small">Pořadí níže platí pro příkaz „vyber druhou trasu“. Před další správou nalezené trasy ji nejprve otevřete.</p>
+                <ol>
+                    @foreach (var result in searchResults)
+                    {
+                        <li @key="result.Id"><a href="@($"trasy/{result.Id}")">@(result.Name ?? "Bez názvu")</a> · @Format.Km(result.DistanceMeters) · @Format.Duration(result.DurationSeconds)</li>
+                    }
+                </ol>
+            }
+            <button type="button" class="btn btn-outline" disabled="@busy" @onclick="ClearSearch">Vrátit příkazy k původní trase</button>
+        </section>
+    }
+</section>
+
+@code {
+    [Parameter] public bool PlanContext { get; set; }
+    [Parameter] public RouteDetailDto? SavedRoute { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<AiCommandResponse> OnCompleted { get; set; }
+    [Parameter] public EventCallback<bool> OnBusyChanged { get; set; }
+
+    private readonly string inputId = "ai-command-" + Guid.NewGuid().ToString("N");
+    private string prompt = "";
+    private string? error, notice, confirmationToken, confirmationMessage;
+    private bool busy, disposed, needsLogin;
+    private CancellationTokenSource? request;
+    private Snapshot? activeSnapshot, confirmationSnapshot;
+    private List<RouteSummaryDto>? searchResults;
+    private readonly List<Turn> history = [];
+
+    private string ContextLabel => searchResults is not null
+        ? "Výběr se vztahuje k nalezeným veřejným trasám. Nejprve jednu otevřete, pak ji můžete spravovat."
+        : PlanContext && State.Selected is { } selected
+            ? $"Aktuální návrh {Format.Letter(State.SelectedIndex)}: {Format.RouteTitle(selected)}. Okolí: {State.PlannedStart.Name}."
+            : SavedRoute is { } saved ? $"Aktuální trasa: {saved.Name ?? "Bez názvu"}." : "Hledání veřejných tras v okolí vybraného startu.";
+    private GeoPoint CurrentStart => PlanContext ? State.PlannedStart.Point : SavedRoute?.Start ?? State.Start.Point;
+    private string DraftContextKey => PlanContext
+        ? $"plan:{State.Revision}:{State.SelectedIndex}:{State.SavedRouteId}"
+        : $"route:{SavedRoute?.Id}";
+    private string LoginUrl => "prihlaseni?returnUrl=" + Uri.EscapeDataString(Nav.ToBaseRelativePath(Nav.Uri));
+
+    protected override void OnInitialized()
+    {
+        if (State.AiCommandDraftContextKey == DraftContextKey) prompt = State.AiCommandDraft;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (activeSnapshot is { } active && !IsCurrent(active))
+        {
+            request?.Cancel();
+            notice = "Trasa se mezitím změnila. Výsledek předchozího příkazu už nepoužijeme.";
+        }
+        if (confirmationSnapshot is { } pending && !IsCurrent(pending))
+        {
+            ClearConfirmation();
+            notice = "Trasa se změnila; předchozí potvrzení smazání bylo zrušeno.";
+        }
+    }
+
+    private void DraftChanged(ChangeEventArgs args)
+    {
+        prompt = args.Value?.ToString() ?? "";
+        State.AiCommandDraft = prompt;
+        State.AiCommandDraftContextKey = DraftContextKey;
+    }
+
+    private Snapshot Capture()
+    {
+        var selected = PlanContext ? State.Selected : null;
+        var savedId = PlanContext ? State.SavedRouteId : SavedRoute?.Id;
+        SaveRouteRequest? current = selected is not null && savedId is null && searchResults is null
+            ? new(Format.RouteTitle(selected), null, selected.ActivityType, selected.Geometry,
+                selected.DistanceMeters, selected.DurationSeconds, selected.ElevationGainMeters, false) : null;
+        var count = searchResults?.Count ?? (PlanContext ? State.Candidates?.Count ?? 0 : 0);
+        var context = new AiCommandContext(count, searchResults is null && count > 0 ? State.SelectedIndex : null,
+            current, searchResults is null ? savedId : null,
+            CurrentStart);
+        return new(State.Revision, State.SelectedIndex, selected, State.SavedRouteId, SavedRoute, searchResults, context);
+    }
+
+    private bool IsCurrent(Snapshot snapshot) => !disposed && ReferenceEquals(searchResults, snapshot.SearchResults)
+        && (PlanContext
+            ? State.Revision == snapshot.Revision && State.SelectedIndex == snapshot.SelectedIndex
+                && ReferenceEquals(State.Selected, snapshot.PlannedRoute) && State.SavedRouteId == snapshot.PlannedSavedRouteId
+                && !State.HasPendingStops
+            : ReferenceEquals(SavedRoute, snapshot.SavedRoute) && Equals(CurrentStart, snapshot.Context.Start));
+
+    private async Task<bool> IsCurrentActorAsync(Snapshot snapshot)
+    {
+        var user = (await Auth.RefreshAsync()).User;
+        return IsCurrent(snapshot) && snapshot.ActorId == user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (busy || Disabled || PlanContext && State.HasPendingStops) return;
+        var text = prompt.Trim();
+        if (text.Length is < 1 or > 2000) { error = "Napište příkaz o délce 1 až 2000 znaků."; return; }
+        ClearConfirmation();
+        var snapshot = Capture();
+        await SendAsync("api/ai/command", new AiCommandRequest(text, snapshot.Context), text, snapshot);
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        if (busy || Disabled || confirmationToken is null || confirmationSnapshot is null) return;
+        var token = confirmationToken;
+        var snapshot = confirmationSnapshot;
+        ClearConfirmation();
+        if (!await IsCurrentActorAsync(snapshot)) { notice = "Trasa nebo přihlášený účet se změnily. Zadejte příkaz znovu."; return; }
+        await SendAsync("api/ai/command/confirm", new AiCommandConfirmationRequest(token), "Potvrzuji smazání trasy.", snapshot, true);
+    }
+
+    private async Task SendAsync(string path, object body, string text, Snapshot snapshot, bool confirmation = false)
+    {
+        using var cancellation = new CancellationTokenSource();
+        request = cancellation;
+        activeSnapshot = snapshot;
+        busy = true; error = notice = null; needsLogin = false;
+        await NotifyBusyAsync(true);
+        try
+        {
+            var actor = (await Auth.RefreshAsync()).User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (!IsCurrent(snapshot)) return;
+            if (confirmation && snapshot.ActorId != actor) { notice = "Přihlášený účet se změnil. Zadejte příkaz znovu."; return; }
+            snapshot.ActorId = actor;
+            using var client = HttpFactory.CreateClient("Api");
+            client.Timeout = TimeSpan.FromMinutes(4);
+            using var response = await client.PostAsJsonAsync(path, body, cancellation.Token);
+            if (!await IsCurrentActorAsync(snapshot)) { notice = "Trasa nebo účet se mezitím změnily. Zkontrolujte výsledek v uložených trasách."; return; }
+            if (!response.IsSuccessStatusCode)
+            {
+                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                {
+                    Auth.SetAnonymous(); needsLogin = true;
+                    error = "Pro tuto operaci se prosím přihlaste.";
+                    await OnCompleted.InvokeAsync(new AiCommandResponse("RequiresLogin", error));
+                }
+                else error = await ReadErrorAsync(response, cancellation.Token);
+                return;
+            }
+            var result = await response.Content.ReadFromJsonAsync<AiCommandResponse>(cancellation.Token);
+            if (!await IsCurrentActorAsync(snapshot)) { notice = "Trasa nebo účet se mezitím změnily. Zkontrolujte výsledek v uložených trasách."; return; }
+            activeSnapshot = null;
+            if (result is null || string.IsNullOrWhiteSpace(result.Message)) { UncertainResult(); return; }
+            switch (result.Status)
+            {
+                case "RequiresLogin":
+                    Auth.SetAnonymous(); needsLogin = true;
+                    AddTurn(text, result.Message);
+                    await OnCompleted.InvokeAsync(result);
+                    return;
+                case "NeedsClarification":
+                    AddTurn(text, result.Message);
+                    return;
+                case "RequiresConfirmation" when result.Action == "DeleteRoute" &&
+                    !string.IsNullOrWhiteSpace(result.ConfirmationToken) && result.SavedRouteId == snapshot.Context.SavedRouteId &&
+                    snapshot.Context.SavedRouteId is not null:
+                    confirmationToken = result.ConfirmationToken;
+                    confirmationMessage = result.Message;
+                    confirmationSnapshot = snapshot;
+                    AddTurn(text, result.Message);
+                    return;
+                case "Completed":
+                    if (!await ApplyCompletedAsync(result, snapshot)) { UncertainResult(); return; }
+                    AddTurn(text, result.Message);
+                    prompt = "";
+                    State.AiCommandDraft = "";
+                    State.AiCommandDraftContextKey = DraftContextKey;
+                    return;
+                default:
+                    UncertainResult();
+                    return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (!disposed) error = "Čekání na odpověď skončilo. Před opakováním změny zkontrolujte uložené trasy; příkaz už mohl být proveden.";
+        }
+        catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or NotSupportedException)
+        {
+            if (!disposed) UncertainResult();
+        }
+        finally
+        {
+            activeSnapshot = null;
+            if (ReferenceEquals(request, cancellation)) request = null;
+            busy = false;
+            await NotifyBusyAsync(false);
+        }
+    }
+
+    private async Task<bool> ApplyCompletedAsync(AiCommandResponse result, Snapshot snapshot)
+    {
+        switch (result.Action)
+        {
+            case "SelectRoute":
+                if (result.SelectedIndex is not { } index || index < 0 || index >= snapshot.Context.CandidateCount) return false;
+                if (snapshot.SearchResults is { } found)
+                {
+                    await OnCompleted.InvokeAsync(result);
+                    Nav.NavigateTo($"trasy/{found[index].Id}");
+                    return true;
+                }
+                if (!PlanContext || State.Candidates is null || index >= State.Candidates.Count) return false;
+                State.SelectRoute(index);
+                break;
+            case "SaveRoute":
+                if (result.SavedRouteId is not { } savedId || savedId == Guid.Empty) return false;
+                if (PlanContext && snapshot.PlannedRoute is { } planned &&
+                    !State.TryMarkSaved(savedId, snapshot.Revision, snapshot.SelectedIndex, planned)) return false;
+                break;
+            case "DeleteRoute":
+                if (result.SavedRouteId is not { } deletedId || deletedId != snapshot.Context.SavedRouteId) return false;
+                State.ForgetSavedRoute(deletedId);
+                break;
+            case "SearchRoutes":
+                if (result.Routes is null || result.Routes.Count > 20) return false;
+                searchResults = result.Routes;
+                ClearConfirmation();
+                break;
+            case "AddFavorite":
+            case "RemoveFavorite":
+            case "RateRoute":
+            case "RemoveRating":
+            case "RenameRoute":
+            case "PublishRoute":
+            case "UnpublishRoute":
+                if (snapshot.Context.SavedRouteId is null || result.Route?.Id != snapshot.Context.SavedRouteId) return false;
+                break;
+            default: return false;
+        }
+        await OnCompleted.InvokeAsync(result);
+        return true;
+    }
+
+    private void AddTurn(string text, string message)
+    {
+        history.Add(new(text, message));
+        if (history.Count > 6) history.RemoveAt(0);
+    }
+    private void ClearSearch() { searchResults = null; ClearConfirmation(); notice = "Příkazy se opět vztahují k původní trase."; }
+    private void ClearConfirmation() { confirmationToken = confirmationMessage = null; confirmationSnapshot = null; }
+    private void CancelConfirmation() { ClearConfirmation(); notice = "Smazání bylo zrušeno."; }
+    private void CancelRequest() => request?.Cancel();
+    private void UncertainResult() => error = "Výsledek příkazu nelze spolehlivě ověřit. Před opakováním změny zkontrolujte aktuální trasu nebo seznam uložených tras.";
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) return "K této operaci nemáte oprávnění.";
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return "Trasa neexistuje nebo je soukromá.";
+        try
+        {
+            var problem = await response.Content.ReadFromJsonAsync<ApiProblemDetails>(ct);
+            if (problem?.Errors is { Count: > 0 }) return string.Join(" ", problem.Errors.Values.SelectMany(v => v));
+            return problem?.Detail ?? "Příkaz se nepodařilo dokončit. Zkuste jej upřesnit.";
+        }
+        catch (System.Text.Json.JsonException) { return "Příkaz se nepodařilo dokončit. Zkuste jej upřesnit."; }
+    }
+
+    private async Task NotifyBusyAsync(bool value)
+    {
+        try { await OnBusyChanged.InvokeAsync(value); }
+        catch (ObjectDisposedException) { }
+        catch (OperationCanceledException) when (disposed) { }
+    }
+
+    public void Dispose() { disposed = true; ClearConfirmation(); request?.Cancel(); }
+
+    private sealed record Turn(string Prompt, string Message);
+    private sealed record Snapshot(int Revision, int SelectedIndex, RouteCandidateDto? PlannedRoute,
+        Guid? PlannedSavedRouteId, RouteDetailDto? SavedRoute, List<RouteSummaryDto>? SearchResults, AiCommandContext Context)
+    {
+        public string? ActorId { get; set; }
+    }
+}

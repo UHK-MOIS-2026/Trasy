@@ -16,6 +16,13 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
 
+  <!-- Pure wizard state is linked directly: no browser/Blazor runtime is needed for these regression tests. -->
+  <ItemGroup>
+    <Compile Include="../../src/Trasy.Web/Services/PlanState.cs" Link="Frontend/PlanState.cs" />
+    <Compile Include="../../src/Trasy.Web/Models/Planning.cs" Link="Frontend/Planning.cs" />
+    <Compile Include="../../src/Trasy.Web/Models/GeoPoint.cs" Link="Frontend/GeoPoint.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
