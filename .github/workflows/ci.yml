@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  linux-verify:
+    name: Linux / full verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up .NET from global.json
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      # Includes Docker checks, all projects, all tests and OpenAPI freshness.
+      # Testcontainers creates its own database; the application is not started.
+      - name: Verify solution and full test suite
+        shell: bash
+        run: ./verify.sh
+
+  windows-build-unit:
+    name: Windows / build and unit tests (no Docker)
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up .NET from global.json
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Build all projects
+        shell: pwsh
+        run: dotnet build Trasy.sln --configuration Debug --nologo --disable-build-servers -p:UseSharedCompilation=false
+      # Database/MCP/API integration and the OpenAPI check run in linux-verify.
+      - name: Run unit tests without Docker
+        shell: pwsh
+        run: dotnet test tests/Trasy.Tests/Trasy.Tests.csproj --configuration Debug --no-build --no-restore --nologo --filter "FullyQualifiedName~Trasy.Tests.Unit"
