@@ -84,8 +84,14 @@ public class FrontendIntegrationTests(ApiFactory factory)
             return;
         }
 
-        Assert.True(File.Exists(path), $"{path} is missing. Run: UPDATE_OPENAPI=1 dotnet test --filter OpenApiDocument");
-        var expected = Normalize(await File.ReadAllTextAsync(path));
+        var expected = File.Exists(path) ? Normalize(await File.ReadAllTextAsync(path)) : null;
+        var diagnosticPath = Environment.GetEnvironmentVariable("OPENAPI_FAILURE_OUTPUT");
+        if (expected != actual && !string.IsNullOrWhiteSpace(diagnosticPath))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(diagnosticPath))!);
+            await File.WriteAllTextAsync(diagnosticPath, actual);
+        }
+        Assert.NotNull(expected);
         // xUnit displays the first differing characters, which makes platform-specific
         // serialization differences diagnosable from CI logs.
         Assert.Equal(expected, actual);

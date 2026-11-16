@@ -34,7 +34,25 @@ jobs:
       # Testcontainers creates its own database; the application is not started.
       - name: Verify solution and full test suite
         shell: bash
+        env:
+          OPENAPI_FAILURE_OUTPUT: ${{ runner.temp }}/trasy-openapi-diagnostic/openapi.json
         run: ./verify.sh
+      - name: Check for OpenAPI mismatch document
+        id: openapi-diagnostic
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/trasy-openapi-diagnostic/openapi.json" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload generated OpenAPI document
+        if: failure() && steps.openapi-diagnostic.outputs.available == 'true'
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: linux-generated-openapi
+          path: ${{ runner.temp }}/trasy-openapi-diagnostic/openapi.json
+          if-no-files-found: error
+          retention-days: 7
 
   windows-build-unit:
     name: Windows / build and unit tests (no Docker)

@@ -228,6 +228,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- Linux CI při rozdílu OpenAPI uloží skutečnou odpověď Swaggeru jako artifact `linux-generated-openapi` (7 dní); test zůstává neúspěšný a ostatní kontroly pokračují beze změny.
 - Časový limit geokódování po probuzení časovače znovu kontroluje monotónní hodiny; předčasné probuzení na Windows již nezkrátí sekundový odstup.
 - Kontrola OpenAPI nyní při rozdílu vypíše první odlišné znaky, aby bylo možné diagnostikovat selhání na jiném operačním systému. Linuxové selhání CI zatím čeká na určení příčiny.
 - **2026-11-15 (produkční Docker Compose)**:
