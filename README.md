@@ -227,6 +227,9 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Produkční Compose a základ zabezpečení jsou připravené (5.10, ADR-034). Pro veřejný provoz nastavit doménu/TLS, provozní zálohy a podle potřeb e-mailové ověřování; ověřit skutečný cílový server.
 
 ### Záznamy o postupu (Changelog)
+
+- Časový limit geokódování po probuzení časovače znovu kontroluje monotónní hodiny; předčasné probuzení na Windows již nezkrátí sekundový odstup.
+- Kontrola OpenAPI nyní při rozdílu vypíše první odlišné znaky, aby bylo možné diagnostikovat selhání na jiném operačním systému. Linuxové selhání CI zatím čeká na určení příčiny.
 - **2026-11-15 (produkční Docker Compose)**:
   - Výchozí `docker compose up -d` sestaví chybějící obrazy a spustí DB, API a Release frontend za Caddy. Ollama zůstává nativní; API používá host.docker.internal. Produkční i vývojová data jsou oddělená, `.env` se nemění automaticky.
   - Přidán same-origin API klient, proxy s blokováním interního MCP/Swagger, SPA fallback a cache hlavičky, volitelné veřejné TLS a kontejnerový OSM importér. Vývojové skripty a diagnostika mají explicitní vývojový Compose.

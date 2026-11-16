@@ -86,8 +86,9 @@ public class FrontendIntegrationTests(ApiFactory factory)
 
         Assert.True(File.Exists(path), $"{path} is missing. Run: UPDATE_OPENAPI=1 dotnet test --filter OpenApiDocument");
         var expected = Normalize(await File.ReadAllTextAsync(path));
-        Assert.True(expected == actual,
-            "docs/openapi.json is out of date. Run: UPDATE_OPENAPI=1 dotnet test --filter OpenApiDocument");
+        // xUnit displays the first differing characters, which makes platform-specific
+        // serialization differences diagnosable from CI logs.
+        Assert.Equal(expected, actual);
     }
 
     private static string Normalize(string json) => json.Replace("\r\n", "\n").Trim() + "\n";

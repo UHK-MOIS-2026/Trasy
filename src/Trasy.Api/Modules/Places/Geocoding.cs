@@ -51,8 +51,9 @@ public sealed class NominatimGeocodingProvider(IHttpClientFactory clients, IOpti
             if (cache.TryGetValue<IReadOnlyList<PlaceSearchResult>>(key, out cached)) return cached!;
             if (lastRequest is { } previous)
             {
-                var remaining = TimeSpan.FromSeconds(1) - Stopwatch.GetElapsedTime(previous);
-                if (remaining > TimeSpan.Zero) await Task.Delay(remaining, ct);
+                TimeSpan remaining;
+                while ((remaining = TimeSpan.FromSeconds(1) - Stopwatch.GetElapsedTime(previous)) > TimeSpan.Zero)
+                    await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(remaining.TotalMilliseconds))), ct);
             }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
