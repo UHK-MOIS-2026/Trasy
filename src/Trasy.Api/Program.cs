@@ -33,6 +33,7 @@ builder.Services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(o =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
 {
+    o.OperationFilter<IdentityConfirmationResponseFilter>();
     o.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "Trasy API",

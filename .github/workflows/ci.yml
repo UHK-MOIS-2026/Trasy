@@ -30,6 +30,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+      - name: Show .NET SDK and runtime versions
+        run: dotnet --info
       # Includes Docker checks, all projects, all tests and OpenAPI freshness.
       # Testcontainers creates its own database; the application is not started.
       - name: Verify solution and full test suite
@@ -67,6 +69,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+      - name: Show .NET SDK and runtime versions
+        run: dotnet --info
       - name: Build all projects
         shell: pwsh
         run: dotnet build Trasy.sln --configuration Debug --nologo --disable-build-servers -p:UseSharedCompilation=false

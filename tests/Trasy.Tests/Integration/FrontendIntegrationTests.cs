@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Trasy.Api.Infrastructure.Persistence;
 using Trasy.Api.Modules.Identity;
 
@@ -7,7 +9,7 @@ namespace Trasy.Tests.Integration;
 
 /// <summary>What a browser frontend relies on: cookie login, CORS with credentials, a stable OpenAPI contract.</summary>
 [Collection(ApiCollection.Name)]
-public class FrontendIntegrationTests(ApiFactory factory)
+public class FrontendBrowserIntegrationTests(ApiFactory factory)
 {
     private const string FrontendOrigin = "http://localhost:5200";
 
@@ -67,6 +69,12 @@ public class FrontendIntegrationTests(ApiFactory factory)
         Assert.Equal(FrontendOrigin, Assert.Single(response.Headers.GetValues("Access-Control-Allow-Origin")));
     }
 
+}
+
+// OpenAPI generation does not access the database; keeping it independent makes
+// contract regeneration possible without starting the PostGIS test container.
+public class FrontendIntegrationTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+{
     /// <summary>
     /// docs/openapi.json is the contract frontend developers (and their coding agents) read.
     /// After changing the API, regenerate it:  UPDATE_OPENAPI=1 dotnet test --filter OpenApiDocument
@@ -74,7 +82,14 @@ public class FrontendIntegrationTests(ApiFactory factory)
     [Fact]
     public async Task OpenApiDocument_IsUpToDate()
     {
-        var actual = Normalize(await factory.CreateClient().GetStringAsync("/swagger/v1/swagger.json"));
+        using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.UseSetting("Database:ApplyMigrationsOnStartup", "false");
+            builder.UseSetting("Database:SeedDemoData", "false");
+            builder.UseSetting("Swagger:Enabled", "true");
+        });
+        var actual = Normalize(await app.CreateClient().GetStringAsync("/swagger/v1/swagger.json"));
         var path = Path.Combine(FindRepositoryRoot(), "docs", "openapi.json");
 
         if (Environment.GetEnvironmentVariable("UPDATE_OPENAPI") == "1")

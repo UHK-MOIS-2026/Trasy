@@ -1,10 +1,35 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.OpenApi.Models;
+using Swashbuckle.AspNetCore.SwaggerGen;
 using Trasy.Api.Infrastructure.Persistence;
 using Trasy.Api.Shared;
 
 namespace Trasy.Api.Modules.Identity;
+
+// Identity's endpoint metadata differs between ASP.NET Core patch versions.
+// Document the validation response consistently without changing the endpoint's behavior.
+public sealed class IdentityConfirmationResponseFilter : IOperationFilter
+{
+    public void Apply(OpenApiOperation operation, OperationFilterContext context)
+    {
+        if (!string.Equals(context.ApiDescription.RelativePath, "api/auth/resendConfirmationEmail", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(context.ApiDescription.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase)) return;
+
+        operation.Responses["400"] = new OpenApiResponse
+        {
+            Description = "Bad Request",
+            Content = new Dictionary<string, OpenApiMediaType>
+            {
+                ["application/problem+json"] = new()
+                {
+                    Schema = context.SchemaGenerator.GenerateSchema(typeof(HttpValidationProblemDetails), context.SchemaRepository)
+                }
+            }
+        };
+    }
+}
 
 public record CurrentUserDto(Guid Id, string Email, string? DisplayName, DateTime CreatedAt);
 

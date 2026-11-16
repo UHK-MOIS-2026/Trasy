@@ -228,6 +228,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- OpenAPI výslovně dokumentuje validační odpověď 400 endpointu Identity `resendConfirmationEmail` pomocí cíleného filtru, aby se kontrakt neměnil podle metadat vestavěného endpointu. Test OpenAPI nadále porovnává celý dokument a nově běží bez databáze; CI vypisuje `dotnet --info` na Linuxu i Windows. Příčinou rozdílu je pravděpodobně verze ASP.NET Core runtime, přesná verze CI se ověří z dalšího běhu.
 - Linux CI při rozdílu OpenAPI uloží skutečnou odpověď Swaggeru jako artifact `linux-generated-openapi` (7 dní); test zůstává neúspěšný a ostatní kontroly pokračují beze změny.
 - Časový limit geokódování po probuzení časovače znovu kontroluje monotónní hodiny; předčasné probuzení na Windows již nezkrátí sekundový odstup.
 - Kontrola OpenAPI nyní při rozdílu vypíše první odlišné znaky, aby bylo možné diagnostikovat selhání na jiném operačním systému. Linuxové selhání CI zatím čeká na určení příčiny.
