@@ -97,8 +97,8 @@ Chyby externích služeb: nedostupný start (ORS kód 2010) → `400`; rate limi
 ### 2.2 Použité technologie
 | Vrstva | Technologie | Stav |
 |---|---|---|
-| Backend | ASP.NET Core 9 (Minimal APIs), C# 13 | ✅ |
-| ORM | Entity Framework Core 9 + Npgsql, NetTopologySuite, snake_case konvence | ✅ |
+| Backend | ASP.NET Core 10 (Minimal APIs), C# | ✅ |
+| ORM | Entity Framework Core 10 + Npgsql, NetTopologySuite, snake_case konvence | ✅ |
 | Databáze | PostgreSQL 17 + PostGIS 3.5 (image `postgis/postgis:17-3.5`) | ✅ |
 | Auth | ASP.NET Core Identity – `MapIdentityApi`; prohlížeč: HttpOnly cookie, ostatní klienti: bearer token | ✅ |
 | API dokumentace | Swagger / Swashbuckle (`/swagger`, Development nebo `Swagger:Enabled`), [docs/openapi.json](docs/openapi.json) | ✅ |
@@ -169,7 +169,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 | **ADR-002** | 2026-09-30 | Striktní zákaz samostatného `git push` pro agenty | Bezpečnost a kontrola nad vzdáleným repozitářem uživatelem. | Schváleno; push je povolen výhradně na explicitní povel uživatele v [AGENTS.md](AGENTS.md). |
 | **ADR-003** | 2026-09-30 | Vynucení kontroly dokumentace přes Git Pre-Commit Hook | Prevence zapomenutí aktualizace dokumentace při commitech. | Zaveden hook v `.githooks/pre-commit` kontrolovaný gitem. |
 | **ADR-004** | 2026-10-29 | Git záznamy (commity, větve, PR, review) výhradně anglicky, formát Conventional Commits | Jednotná a dohledatelná historie, standard v oboru. | Pravidlo v [AGENTS.md](AGENTS.md) (sekce 2.5); README a komunikace zůstávají česky. |
-| **ADR-005** | 2026-10-29 | Backend: ASP.NET Core 9 Minimal APIs + EF Core 9 + Npgsql + PostgreSQL 17/PostGIS 3.5 | Odpovídá návrhu z konzultace; .NET 9 je SDK dostupné v týmu. Minimal APIs = málo boilerplate pro demo. | Přechod na .NET 10 (LTS) je možný později jen změnou TFM a verzí balíčků. |
+| **ADR-005** | 2026-10-29 | Backend: ASP.NET Core 9 Minimal APIs + EF Core 9 + Npgsql + PostgreSQL 17/PostGIS 3.5 | Odpovídá návrhu z konzultace; .NET 9 byl tehdy dostupný týmu. | Původní verze byla nahrazena dle ADR-035. |
 | **ADR-006** | 2026-10-29 | Modulární monolit jako **jeden projekt** se složkami `Modules/*` a aplikačními službami nezávislými na HTTP | Projekt na modul je pro školní rozsah zbytečná režie; služby bez HTTP závislostí půjde volat z MCP tools. | Rozdělení do projektů lze udělat později bez změny logiky. |
 | **ADR-007** | 2026-10-29 | Dev databáze přes Docker Compose (jen služba `db`, host port **5433**); API běží na hostu; migrace + seed při startu řízené konfigurací | Nativní PostGIS na Windows je pracný, tým bude Docker používat. Port 5433 předchází kolizím s lokálním PostgreSQL. Připojení přes `ConnectionStrings__Default`. | Pozdější kontejnerizace API = přidat službu `api` do `compose.yaml` (viz 5.5) bez změn kódu. |
 | **ADR-008** | 2026-10-29 | Všechny prostorové sloupce jako `geography(…, 4326)` (i geometrie trasy, v návrhu `geometry`) + GiST indexy | `ST_DWithin` / `ST_Distance` přímo v metrech (POI do 500 m, trasy do X km) bez transformací souřadnic. | Mírně pomalejší než `geometry`, pro rozsah projektu zanedbatelné. |
@@ -190,7 +190,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 | **ADR-023** | 2026-11-03 | Projektoví specialisté Codexu v `.codex/agents/*.toml`: frontend, backend, database, devops a reviewer | Specializované instrukce odpovídají modulům projektu; model a oprávnění se dědí z hlavní relace, nejvýše čtyři podřízení agenti současně. | Hlavní agent koordinuje vlastnictví souborů, dokumentaci a git operace. Reviewer má zákaz editace v instrukcích, nikoli oddělený sandbox. Použití viz 5.7. |
 | **ADR-024** | 2026-11-03 | První AI ovládání přes nativní Ollamu (`qwen3:8b`) a skutečné MCP volání nástroje `generate_routes` | Lokální model bez placeného API; nativní Ollama na macOS využije Apple GPU. MCP zpřístupňuje stejnou RoutePlanningService jako REST. | Start určuje formulář/backend nebo nově prompt přes serverový geocoding (ADR-030); počet alternativ zůstává z formuláře. Model rozpoznává parametry výletu (pěší režim dle ADR-025). Chybějící údaje vyžadují upřesnění; navazující zápisové operace doplňuje ADR-033. Ruční režim zůstává dostupný bez Ollamy; konfigurace a použití viz 5.8. |
 | **ADR-025** | 2026-11-14 | Zaměření projektu výhradně na pěší turistiku | Zadání, návrh první konzultace, generátory, demo data, API, AI/MCP a UI podporují pěší okruhy. | `activityType` zůstává kvůli kompatibilitě s jedinou hodnotou `Hiking`. AI dostává jen parametry délky a preferencí; aktivitu doplní backend. Existující záznamy jiných aktivit se zachovají, ale dotazy je skryjí; změna nevyžaduje reset databáze. |
-| **ADR-026** | 2026-11-14 | Společná diagnostika a ověření pro vývojáře i agenty; sjednocení .NET SDK pomocí `global.json` | Opakované problémy s více instalacemi .NET a běžícími službami zdržují ověření změn. | Používá se stabilní SDK 9.0 přes `latestFeature`; framework projektů se nemění. Skripty `doctor` kontrolují prostředí bez změn, `verify` sestaví solution a spustí všechny testy včetně aktuálnosti OpenAPI. Podmínky dokončení a rozdělení kontrol určuje AGENTS.md; použití viz 5.9. |
+| **ADR-026** | 2026-11-14 | Společná diagnostika a ověření pro vývojáře i agenty; sjednocení .NET SDK pomocí `global.json` | Opakované problémy s více instalacemi .NET a běžícími službami zdržují ověření změn. | Výběr SDK aktualizován dle ADR-035. Skripty `doctor` kontrolují prostředí, `verify` sestaví solution a spustí testy včetně OpenAPI; viz 5.9. |
 | **ADR-027** | 2026-11-14 | Projektové skills pro API, Leaflet a AI/MCP a GitHub Actions pro Linux a Windows | Opakované postupy a jednotné automatické kontroly pomáhají agentům i vývojářům zachytit regresi. | Skills jsou v `.agents/skills/`; Linux CI používá `verify.sh` s PostGIS, Windows sestavuje solution a spouští unit testy. Živý model ani běžící aplikace nejsou součástí CI. Viz 5.9. |
 
 | **ADR-028** | 2026-11-15 | Výběr startu adresou přes backendový Nominatim, mapou nebo geolokací prohlížeče | Jednotný start pro ruční i AI plánování; geolokace pouze na kliknutí, bez reverse geocodingu. | Explicitní hledání bez autocomplete, cache a limiter dle podmínek Nominatim; aktuální poloha vyžaduje souhlas a HTTPS/localhost. |
@@ -206,6 +206,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 | **ADR-033** | 2026-11-15 | Navazující AI příkazy přes validované MCP nástroje a aktuální kontext UI | Zájmeno „ji“ a výběr varianty musí vést ke skutečné operaci se stejnými oprávněními jako REST. | Jeden příkaz na tah, server doplňuje ID/geometrii a předává skutečnou identitu jen loopback MCP. Zápisy autorizuje každý nástroj; smazání v aplikaci vyžaduje actor-bound token a druhé potvrzení. UI chrání snímek stavu a nedělá automatický replay zápisů. |
 
 | **ADR-034** | 2026-11-15 | Výchozí produkční Compose: PostGIS + API + publikovaný Blazor/Caddy; nativní Ollama | Jediný start bez potřeby SDK na hostiteli, stejné originy pro cookie, zachování hostitelského GPU. | Povinné DB heslo, nové oddělené volumes, bez demo dat a veřejných DB/API portů. Vývojový Compose samostatný; TLS volitelnou doménou, základní produkční limity a politika hesel. |
+
+| **ADR-035** | 2026-11-16 | Přechod solution na .NET 10 LTS a přesné SDK 10.0.404 | Podpora .NET 9 skončila; sjednocení SDK zajišťuje stejné sestavování. | Projekty, balíčky, migrační nástroj a Docker obrazy používají .NET 10; `global.json` nepovoluje automatický výběr jiné verze SDK. |
 
 ---
 
@@ -227,6 +229,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Produkční Compose a základ zabezpečení jsou připravené (5.10, ADR-034). Pro veřejný provoz nastavit doménu/TLS, provozní zálohy a podle potřeb e-mailové ověřování; ověřit skutečný cílový server.
 
 ### Záznamy o postupu (Changelog)
+
+- **2026-11-16 – .NET 10:** Všechny projekty, balíčky Microsoft/EF, EF nástroj, Docker obrazy i diagnostika přešly na .NET 10; `global.json` vyžaduje přesně SDK 10.0.404. OpenAPI zachovává výchozí hodnoty veřejného vyhledávání i po změně frameworkových metadat. `verify.sh` prošlo všemi 181 testy, kontrola EF modelu nehlásí změny proti poslední migraci. Sestavení tří Docker obrazů a samostatný dočasný produkční Compose start (DB, API, web a `/health`) prošly. Cloudové nasazení není součástí této změny.
 
 - OpenAPI výslovně dokumentuje validační odpověď 400 endpointu Identity `resendConfirmationEmail` pomocí cíleného filtru, aby se kontrakt neměnil podle metadat vestavěného endpointu. Test OpenAPI nadále porovnává celý dokument a nově běží bez databáze; CI vypisuje `dotnet --info` na Linuxu i Windows. Příčinou rozdílu je pravděpodobně verze ASP.NET Core runtime, přesná verze CI se ověří z dalšího běhu.
 - Linux CI při rozdílu OpenAPI uloží skutečnou odpověď Swaggeru jako artifact `linux-generated-openapi` (7 dní); test zůstává neúspěšný a ostatní kontroly pokračují beze změny.
@@ -366,7 +370,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### 5.1 Požadavky
 - Docker Desktop (vždy – databáze, API v kontejneru, integrační testy)
-- .NET SDK 9 a runtime `Microsoft.NETCore.App` / `Microsoft.AspNetCore.App` 9 (vývoj backendu i Blazor frontendu). `global.json` vybírá nejvyšší nainstalované stabilní SDK 9.0 od 9.0.100; samotná instalace SDK 10 tuto podmínku nesplňuje. Při více instalacích použijte diagnostiku ze sekce 5.9.
+- .NET SDK **10.0.404** a runtime `Microsoft.NETCore.App` / `Microsoft.AspNetCore.App` 10 (vývoj backendu i Blazor frontendu). `global.json` vyžaduje přesně SDK 10.0.404; jiné verze se automaticky nevyberou. Při více instalacích použijte diagnostiku ze sekce 5.9.
 
 ### 5.2 Spuštění backendu
 **Celý backend v Dockeru** (frontend, demo): `start-backend.cmd` / `./start-backend.sh`, případně `docker compose -f compose.development.yaml up -d --build --wait`. Po změně backend kódu stačí skript spustit znovu (image se přestaví).
@@ -530,7 +534,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\verify.ps1
 
 Skripty lze spustit z libovolného pracovního adresáře pomocí jejich cesty; samy zvolí kořen repozitáře. `--help` / `-Help` vypíše aktuální přepínače bez požadavku na běžící služby.
 
-`doctor` kontroluje vybrané .NET SDK i oba runtime 9, Docker daemon, Compose a syntaxi Compose konfigurace. Dále hlásí dostupnost databázového kontejneru, odpověď API `/health`, dostupnost modelu v Ollamě a zjištěný režim generování tras. Neověřitelný routing či nerozpoznanou odpověď Ollamy označí `UNKNOWN`. HTTP kontroly běží z hostitelského počítače s časovým limitem 5 sekund; neprokazují komunikaci API kontejneru s Ollamou ani správnou AI inference. Kontroly mají stavy `OK`, `WARN`, `FAIL`. Chyby nástrojů končí návratovým kódem 1; nedostupné API/DB/Ollama jsou při běžné předstartovní diagnostice varování. Pro povinnou připravenost konkrétní integrace použijte:
+`doctor` kontroluje vybrané .NET SDK i oba runtime 10, Docker daemon, Compose a syntaxi Compose konfigurace. Dále hlásí dostupnost databázového kontejneru, odpověď API `/health`, dostupnost modelu v Ollamě a zjištěný režim generování tras. Neověřitelný routing či nerozpoznanou odpověď Ollamy označí `UNKNOWN`. HTTP kontroly běží z hostitelského počítače s časovým limitem 5 sekund; neprokazují komunikaci API kontejneru s Ollamou ani správnou AI inference. Kontroly mají stavy `OK`, `WARN`, `FAIL`. Chyby nástrojů končí návratovým kódem 1; nedostupné API/DB/Ollama jsou při běžné předstartovní diagnostice varování. Pro povinnou připravenost konkrétní integrace použijte:
 
 ```bash
 ./doctor.sh --require-backend --require-ai
@@ -647,7 +651,7 @@ Tato sekce je psaná tak, aby ji šlo předat AI agentovi („přečti si README
 ### 6.1 Jednorázová příprava
 1. Nainstalujte **Docker Desktop** (<https://www.docker.com/products/docker-desktop/>), jednou ho spusťte a počkejte na „Engine running“.
    - **Mac s Apple Silicon (M1–M4)**: v Docker Desktop → Settings → General zapněte „Use Rosetta for x86_64/amd64 emulation on Apple Silicon“ (bývá zapnuto). Databázový image existuje jen pro amd64 a běží emulovaně – funguje, jen první start je pomalejší.
-2. Nainstalujte **.NET SDK 9** (<https://dotnet.microsoft.com/download/dotnet/9.0>) – potřeba pro Blazor.
+2. Nainstalujte **.NET SDK 10.0.404** (<https://dotnet.microsoft.com/download/dotnet/10.0>) – potřeba pro Blazor.
 3. Naklonujte repozitář a v jeho složce jednou spusťte `git config core.hooksPath .githooks` (zapne kontrolu README před commitem).
 
 ### 6.2 Spuštění backendu

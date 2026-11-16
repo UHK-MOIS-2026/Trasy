@@ -1,7 +1,30 @@
 using System.Security.Claims;
+using Microsoft.OpenApi.Any;
+using Microsoft.OpenApi.Models;
+using Swashbuckle.AspNetCore.SwaggerGen;
 using Trasy.Api.Shared;
 
 namespace Trasy.Api.Modules.Community;
+
+// ASP.NET Core 10 omits constructor defaults from AsParameters metadata.
+// Preserve the defaults in the public contract using the request type's values.
+public sealed class PublicRouteQueryDefaultsFilter : IOperationFilter
+{
+    public void Apply(OpenApiOperation operation, OperationFilterContext context)
+    {
+        if (!string.Equals(context.ApiDescription.RelativePath, "api/routes/public", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(context.ApiDescription.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase)) return;
+
+        var constructor = typeof(PublicRouteQuery).GetConstructors().Single();
+        foreach (var parameter in operation.Parameters)
+        {
+            var source = constructor.GetParameters().FirstOrDefault(p =>
+                string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
+            if (source?.DefaultValue is double number) parameter.Schema.Default = new OpenApiDouble(number);
+            else if (source?.DefaultValue is int count) parameter.Schema.Default = new OpenApiInteger(count);
+        }
+    }
+}
 
 public static class CommunityModule
 {

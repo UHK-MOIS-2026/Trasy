@@ -9,7 +9,7 @@ if ($Help) {
     Write-Host @'
 Usage: powershell -ExecutionPolicy Bypass -File .\verify.ps1 [-DotnetPath PATH]
 
-Checks .NET 9 SDK/runtimes and Docker, builds Trasy.sln (Debug), then runs
+Checks .NET 10 SDK/runtimes and Docker, builds Trasy.sln (Debug), then runs
 the full test project, including the OpenAPI freshness check. Existing API,
 database containers and Ollama need not be running; tests use Testcontainers.
 This command never regenerates docs/openapi.json. UPDATE_OPENAPI=1 is rejected.

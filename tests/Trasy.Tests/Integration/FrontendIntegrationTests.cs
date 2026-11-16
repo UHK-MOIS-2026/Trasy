@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Trasy.Api.Infrastructure.Persistence;
@@ -90,6 +91,13 @@ public class FrontendIntegrationTests(WebApplicationFactory<Program> factory) : 
             builder.UseSetting("Swagger:Enabled", "true");
         });
         var actual = Normalize(await app.CreateClient().GetStringAsync("/swagger/v1/swagger.json"));
+        using var document = JsonDocument.Parse(actual);
+        var parameters = document.RootElement.GetProperty("paths").GetProperty("/api/routes/public")
+            .GetProperty("get").GetProperty("parameters").EnumerateArray().ToArray();
+        var radius = Assert.Single(parameters, p => p.GetProperty("name").GetString() == "RadiusKm");
+        var take = Assert.Single(parameters, p => p.GetProperty("name").GetString() == "Take");
+        Assert.Equal(10, radius.GetProperty("schema").GetProperty("default").GetDouble());
+        Assert.Equal(20, take.GetProperty("schema").GetProperty("default").GetInt32());
         var path = Path.Combine(FindRepositoryRoot(), "docs", "openapi.json");
 
         if (Environment.GetEnvironmentVariable("UPDATE_OPENAPI") == "1")

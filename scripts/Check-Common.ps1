@@ -20,13 +20,13 @@ function Invoke-TrasyNative([string]$Executable, [string[]]$Arguments) {
 
 function Test-TrasyDotnet {
     if (-not (Get-Command $script:TrasyDotnet -ErrorAction SilentlyContinue)) {
-        Write-TrasyFailure '.NET: dotnet was not found. Install .NET SDK 9 or select its executable with -DotnetPath PATH.'
+        Write-TrasyFailure '.NET: dotnet was not found. Install .NET SDK 10 or select its executable with -DotnetPath PATH.'
         return $false
     }
     $version = Invoke-TrasyNative $script:TrasyDotnet @('--version')
     $versionText = ($version.Output -join "`n").Trim()
-    if ($version.ExitCode -ne 0 -or $versionText -notmatch '^9\.[0-9]+\.[0-9]+$') {
-        Write-TrasyFailure '.NET SDK: the selected dotnet does not resolve stable SDK 9.x from global.json. Check PATH or use -DotnetPath PATH.'
+    if ($version.ExitCode -ne 0 -or $versionText -notmatch '^10\.[0-9]+\.[0-9]+$') {
+        Write-TrasyFailure '.NET SDK: the selected dotnet does not resolve stable SDK 10.x from global.json. Check PATH or use -DotnetPath PATH.'
         return $false
     }
     Write-TrasyOk ".NET SDK: $versionText"
@@ -34,10 +34,10 @@ function Test-TrasyDotnet {
     $runtimeText = $runtimes.Output -join "`n"
     $ready = $runtimes.ExitCode -eq 0
     foreach ($framework in @('Microsoft.NETCore.App', 'Microsoft.AspNetCore.App')) {
-        if ($runtimeText -match ('(?m)^' + [regex]::Escape($framework) + ' 9\.[0-9]+\.[0-9]+ \[')) {
-            Write-TrasyOk ".NET runtime: $framework 9.x"
+        if ($runtimeText -match ('(?m)^' + [regex]::Escape($framework) + ' 10\.[0-9]+\.[0-9]+ \[')) {
+            Write-TrasyOk ".NET runtime: $framework 10.x"
         } else {
-            Write-TrasyFailure ".NET runtime: $framework 9.x is missing from the selected installation. Install SDK 9 or select another dotnet executable."
+            Write-TrasyFailure ".NET runtime: $framework 10.x is missing from the selected installation. Install SDK 10 or select another dotnet executable."
             $ready = $false
         }
     }

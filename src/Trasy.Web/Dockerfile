@@ -1,6 +1,6 @@
 # Production Blazor WebAssembly + same-origin Caddy reverse proxy.
 # Build context is the repository root; the runtime needs no .NET SDK.
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404 AS build
 WORKDIR /src
 COPY src/Trasy.Web/Trasy.Web.csproj src/Trasy.Web/
 RUN dotnet restore src/Trasy.Web/Trasy.Web.csproj

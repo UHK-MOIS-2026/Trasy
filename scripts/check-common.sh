@@ -13,12 +13,12 @@ trasy_optional_failure() {
 
 trasy_check_dotnet() {
     if ! command -v "$TRASY_DOTNET" >/dev/null 2>&1; then
-        trasy_fail '.NET: dotnet was not found. Install .NET SDK 9 or select its executable with --dotnet PATH.'
+        trasy_fail '.NET: dotnet was not found. Install .NET SDK 10 or select its executable with --dotnet PATH.'
         return 1
     fi
     trasy_version=$("$TRASY_DOTNET" --version 2>/dev/null) || trasy_version=''
-    if ! printf '%s\n' "$trasy_version" | grep -Eq '^9\.[0-9]+\.[0-9]+$'; then
-        trasy_fail '.NET SDK: the selected dotnet does not resolve stable SDK 9.x from global.json. Check PATH or use --dotnet PATH.'
+    if ! printf '%s\n' "$trasy_version" | grep -Eq '^10\.[0-9]+\.[0-9]+$'; then
+        trasy_fail '.NET SDK: the selected dotnet does not resolve stable SDK 10.x from global.json. Check PATH or use --dotnet PATH.'
         return 1
     fi
     trasy_ok ".NET SDK: $trasy_version"
@@ -26,11 +26,11 @@ trasy_check_dotnet() {
     trasy_runtime_ok=1
     for trasy_framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
         if printf '%s\n' "$trasy_runtimes" | awk -v framework="$trasy_framework" '
-            $1 == framework && $2 ~ /^9[.][0-9]+[.][0-9]+$/ && $3 ~ /^\[/ { found=1 }
+            $1 == framework && $2 ~ /^10[.][0-9]+[.][0-9]+$/ && $3 ~ /^\[/ { found=1 }
             END { exit !found }'; then
-            trasy_ok ".NET runtime: $trasy_framework 9.x"
+            trasy_ok ".NET runtime: $trasy_framework 10.x"
         else
-            trasy_fail ".NET runtime: $trasy_framework 9.x is missing from the selected installation. Install SDK 9 or select another dotnet executable."
+            trasy_fail ".NET runtime: $trasy_framework 10.x is missing from the selected installation. Install SDK 10 or select another dotnet executable."
             trasy_runtime_ok=0
         fi
     done

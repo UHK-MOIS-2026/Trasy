@@ -5,7 +5,7 @@ description: Změň REST API projektu Trasy včetně validace, autorizace, regre
 
 # Změna API a kontraktu Trasy
 
-Přečti [pravidla](../../../AGENTS.md) a [README](../../../README.md), zejména sekce 2.4 a 5.4. Všechny příkazy spouštěj z kořene repozitáře s vybraným SDK 9.
+Přečti [pravidla](../../../AGENTS.md) a [README](../../../README.md), zejména sekce 2.4 a 5.4. Všechny příkazy spouštěj z kořene repozitáře s vybraným SDK 10.0.404.
 
 - Nejprve popiš vstup, očekávanou odpověď a chybový stav změny. Porovnej je s `docs/openapi.json`; rozliš změnu veřejného kontraktu od interní opravy.
 - V přiděleném backendovém rozsahu zachovej tenké endpointy a aplikační služby použitelné z REST i MCP. Při zásahu do uživatelských tras ověř také cizího vlastníka a nepřihlášeného uživatele. Změnu sdílené EF entity koordinuj s databázovou rolí.

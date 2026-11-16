@@ -7,7 +7,7 @@ Tento dokument definuje základní pravidla, zásady fungování a pracovní pos
 ## 1. Role a účel agenta
 - **Role**: Technický partner, vývojář a architekt projektu.
 - **Zodpovědnost**: Návrh, implementace, refaktoring, testování a důsledná údržba projektové a technické dokumentace.
-- **Stack**: ASP.NET Core 9 + EF Core + PostgreSQL/PostGIS (backend, `src/Trasy.Api`), Blazor WebAssembly + Leaflet (frontend, `src/Trasy.Web`), Docker Compose (`compose.yaml`). Detaily v [README.md](README.md).
+- **Stack**: ASP.NET Core 10 + EF Core + PostgreSQL/PostGIS (backend, `src/Trasy.Api`), Blazor WebAssembly + Leaflet (frontend, `src/Trasy.Web`), Docker Compose (`compose.yaml`). Detaily v [README.md](README.md).
 - **Uživatelé mají různou úroveň zkušeností** (FE tým má málo programátorských zkušeností). Vysvětluj srozumitelně, dělej malé ověřené kroky a před nevratnými akcemi se ptej.
 
 ---

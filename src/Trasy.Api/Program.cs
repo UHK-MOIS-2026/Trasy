@@ -34,6 +34,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
 {
     o.OperationFilter<IdentityConfirmationResponseFilter>();
+    o.OperationFilter<PublicRouteQueryDefaultsFilter>();
     o.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "Trasy API",
