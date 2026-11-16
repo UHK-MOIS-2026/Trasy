@@ -1,0 +1,8 @@
+/index.html
+  Cache-Control: no-cache
+
+/appsettings*.json
+  Cache-Control: no-store
+
+/_framework/blazor.boot.json
+  Cache-Control: no-store

@@ -209,6 +209,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 | **ADR-035** | 2026-11-16 | Přechod solution na .NET 10 LTS a přesné SDK 10.0.404 | Podpora .NET 9 skončila; sjednocení SDK zajišťuje stejné sestavování. | Projekty, balíčky, migrační nástroj a Docker obrazy používají .NET 10; `global.json` nepovoluje automatický výběr jiné verze SDK. |
 
+| **ADR-036** | 2026-11-16 | Volitelná Groq inference a CI řízené cloudové nasazení z `dev` | Umožnit cloudové spuštění bez lokální Ollamy a zachovat cookie přihlášení mezi hostingy. | Ollama zůstává výchozí; Groq odpovědi procházejí stávající MCP validací. Pages proxy zajišťuje stejný origin, migrace databáze jsou ruční a deployment je explicitně zapínaný. Bezplatný Render nemá trvalé klíče relací. Postup a omezení: [DEPLOYMENT.md](DEPLOYMENT.md). |
+
 ---
 
 ## 4. Postup implementace a deník změn (Progress Log)
@@ -229,6 +231,11 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Produkční Compose a základ zabezpečení jsou připravené (5.10, ADR-034). Pro veřejný provoz nastavit doménu/TLS, provozní zálohy a podle potřeb e-mailové ověřování; ověřit skutečný cílový server.
 
 ### Záznamy o postupu (Changelog)
+
+- Nasazení je v samostatném znovupoužitelném workflow `deploy.yml`, které `ci.yml` volá až po úspěchu obou kontrol při povoleném pushi do `dev`; sdílí stejný commit a výslovně předané secrets.
+
+- **2026-11-16 – příprava cloudového provozu a Groq:** Cloudflare Pages přes same-origin proxy, backend na Renderu a Supabase/PostGIS mají postup v [DEPLOYMENT.md](DEPLOYMENT.md). GitHub Actions po úspěšných kontrolách může po explicitním zapnutí nasadit ověřený commit z `dev`. Ollama zůstává výchozí, alternativní Groq používá backendový klíč a překlad tool calls do stávající validace MCP. Render Free nemá trvalé souborové úložiště pro klíče relací a cloudové služby ani živý Groq nejsou tímto nastavením ověřené.
+  - `verify.sh` prošlo 207 testy včetně mock Groq, MCP a izolované PostGIS databáze; tři testy proxy prošly, frontend publish a Docker build API také. Krátká přímá odpověď lokální Ollamy fungovala; živé Groq a cloudové nasazení nebyly provedeny.
 
 - **2026-11-16 – .NET 10:** Všechny projekty, balíčky Microsoft/EF, EF nástroj, Docker obrazy i diagnostika přešly na .NET 10; `global.json` vyžaduje přesně SDK 10.0.404. OpenAPI zachovává výchozí hodnoty veřejného vyhledávání i po změně frameworkových metadat. `verify.sh` prošlo všemi 181 testy, kontrola EF modelu nehlásí změny proti poslední migraci. Sestavení tří Docker obrazů a samostatný dočasný produkční Compose start (DB, API, web a `/health`) prošly. Cloudové nasazení není součástí této změny.
 

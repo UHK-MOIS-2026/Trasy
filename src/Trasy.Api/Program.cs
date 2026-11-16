@@ -73,6 +73,7 @@ if (app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment(
 
 if (app.Environment.IsProduction()) app.UseRateLimiter();
 
+app.UseMcpSharedSecret();
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();

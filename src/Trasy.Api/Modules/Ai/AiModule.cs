@@ -14,9 +14,16 @@ public static class AiModule
     public static IServiceCollection AddAiModule(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<AiOptions>(configuration.GetSection(AiOptions.Section));
-        services.AddHttpClient("AiMcp", c => c.Timeout = Timeout.InfiniteTimeSpan)
+        services.AddHttpClient("AiMcp", c =>
+        {
+            c.Timeout = Timeout.InfiniteTimeSpan;
+            if (configuration.GetValue<bool>("Security:RequireMcpSecret"))
+                c.DefaultRequestHeaders.Add(McpSecurity.HeaderName, configuration["Security:McpSecret"]);
+        })
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
         services.AddHttpClient("Ollama", c => c.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddHttpClient("Groq", c => c.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
         services.AddScoped<AiPlanningService>();
         services.AddScoped<AiCommandService>();
         services.AddHttpContextAccessor();

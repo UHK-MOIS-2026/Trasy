@@ -1,0 +1,77 @@
+# Nasazení Trasy: Cloudflare Pages, Render, Supabase a Groq
+
+Tento postup předpokládá, že máte oprávnění spravovat repozitář a jednotlivé účty. Výchozí CI/CD je připraveno, ale jeho aktivaci provedete vy. Větev pro nasazení je `dev`. Přesný stav projektu a architekturu najdete také v [README.md](README.md).
+
+## Důležitá omezení bezplatných služeb
+
+Render Free [uspává službu po 15 minutách](https://render.com/docs/free); probuzení může trvat přibližně minutu. Souborový systém je dočasný, včetně klíčů ASP.NET Data Protection: po uspání/restartu mohou být uživatelé odhlášeni a potvrzovací tokeny neplatné. Render tento tarif nedoporučuje pro spolehlivý produkční provoz. Supabase může [pozastavit neaktivní Free projekt](https://supabase.com/docs/guides/platform/free-project-pausing); data pravidelně zálohujte samostatně. Pages Functions čerpají limit Workers. Groq Free má omezený počet požadavků a tokenů; skutečné limity ověřte ve svém účtu na [Limits](https://console.groq.com/settings/limits).
+
+Lokální Ollama na vašem počítači není z Renderu dostupná. Pro cloud nastavte Groq, pro lokální vývoj zůstává Ollama. Bez ORS klíče se generují ukázkové trasy; přepočet přes zastávky ORS vyžaduje. Nová DB je prázdná, POI je třeba samostatně importovat.
+
+## 1. Supabase a databázové migrace
+
+1. Na [Supabase](https://supabase.com/) vytvořte Free organizaci a nový projekt, vyberte region a bezpečně si uložte heslo databáze. Pro první ověření použijte novou databázi, nikoli jedinou kopii stávajících dat.
+2. V nastavení API vypněte **Data API**: tabulky v `public` obsahují i Identity data a aplikace nepotřebuje Supabase REST. Pokud je nutné Data API používat, je nejprve nutné samostatně nastavit a ověřit oprávnění a RLS. Viz [zabezpečení Data API](https://supabase.com/docs/guides/api/securing-your-api).
+3. Podle [PostGIS návodu](https://supabase.com/docs/guides/database/extensions/postgis) povolte rozšíření ve schématu `extensions`. Pokud již existuje, zjistěte jeho umístění a nic nemažte ani nepřesouvejte. Stávající migrace používají nekvalifikované prostorové typy a funkce, proto při umístění do `extensions` nastavte `Search Path=public,extensions`.
+4. V **Connect** vyberte Session pooler a opište přesný host, port, databázi a uživatelské jméno. Session pooler používá IPv4, typicky port 5432; přímý Free endpoint může vyžadovat IPv6. Při přímé dostupnosti je vhodný pro migrace, jinak použijte session pooler; transaction pooler nemusí podporovat potřebnou práci se sessions. Viz [připojení Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres).
+5. Pro Npgsql nastavte connection string bez hesla, např. `Host=<pooler-host>;Port=5432;Database=postgres;Username=<pooler-user>;SSL Mode=VerifyFull;Search Path=public,extensions`. Skutečné údaje a heslo zadejte do prostředí služby, nikoliv do Git repozitáře. Při připojování ověřte TLS a práva role; tyto hodnoty jsou pouze vzor.
+6. Migrace spouštějte samostatně po záloze a kontrole SQL. Automatická migrace ani seed na hostovaném backendu nejsou výchozí volbou. Z kořene repozitáře na počítači s SDK 10.0.404 spusťte `dotnet tool restore`. Do prostředí procesu bezpečně nastavte `ConnectionStrings__Default` (Npgsql řetězec bez hesla) a `DatabaseConnectionPassword` (heslo), dále `ASPNETCORE_ENVIRONMENT=Production`, `Database__ApplyMigrationsOnStartup=false`, `Database__SeedDemoData=false`. Nepište hodnoty do sdílené shell historie. Pak:
+
+```bash
+dotnet ef migrations list --project src/Trasy.Api
+dotnet ef migrations script --idempotent --project src/Trasy.Api --output /tmp/trasy-migrations.sql
+# Až po kontrole SQL, záloze a vašem rozhodnutí migraci provést:
+dotnet ef database update --project src/Trasy.Api
+```
+
+U existující databáze ověřte i historii `__EFMigrationsHistory` a vlastnictví tabulek. Nikdy nepoužívejte reset volumes, `EnsureDeleted`, `database drop` ani `DROP EXTENSION ... CASCADE` jako součást deploymentu.
+
+## 2. Render: backend
+
+V [Render](https://render.com/) vytvořte Web Service na Free plánu a připojte GitHub repozitář s větví `dev`. Runtime zvolte Docker, build context kořen repozitáře a Dockerfile `src/Trasy.Api/Dockerfile`; health check path `/health`. Při vytvoření služby může poskytovatel zahájit první deploy: pokračujte teprve, až se rozhodnete jej povolit. Nastavte automatické deploye dle části GitHub Actions níže, aby testy předcházely nasazení a nevznikaly duplicity.
+
+V Render → Environment nastavte alespoň `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__Default` a `DatabaseConnectionPassword` ze Supabase, `Database__ApplyMigrationsOnStartup=false`, `Database__SeedDemoData=false`, `Security__RequireHttps=true`, `Ai__Provider=Groq` a `GROQ_API_KEY` z Groq Console. Render přiděluje `PORT`. Volitelně nastavte `Routing__OpenRouteService__ApiKey` podle svého ORS účtu. Změny nastavení se projeví až v nově nasazené instanci. Hesla ani API klíče neukládejte do Git repozitáře.
+
+## 3. Cloudflare Pages
+
+V Cloudflare → Workers & Pages vytvořte Pages projekt; produkční větev nastavte na `dev`. Funkce Pages zajišťuje společný origin pro frontend a API, aby prohlížeč používal stejné HttpOnly cookie jako při lokálním provozu. V projektu Pages nastavte produkční `BACKEND_ORIGIN` na přesnou HTTPS origin Render služby bez cesty, například `https://<sluzba>.onrender.com`. Hodnota je veřejná adresa, nikoliv secret.
+
+Při nasazování přes GitHub Actions vypněte v Pages automatické produkční i preview deploymenty, aby neobcházely CI. Build příkaz je `./scripts/build-pages.sh`, výstup `build/pages/wwwroot`; při GitHub Actions se sestavení i Wrangler spouštějí v kořeni repozitáře, aby se zahrnula složka `functions/`. Pages zajišťuje SPA fallback; statické assety pocházejí z výstupu Blazor publish. Podrobnosti k nasazení Functions přes Wrangler jsou v [dokumentaci Cloudflare](https://developers.cloudflare.com/pages/functions/get-started/).
+
+## 4. Groq a Ollama
+
+V [Groq Console](https://console.groq.com/) vytvořte účet a API klíč. Pro cloud používejte `qwen/qwen3.8-27b`, endpoint `https://api.groq.com/openai/v1` a `GROQ_API_KEY` pouze v backendovém prostředí Renderu. Model je dle [Groq dokumentace](https://console.groq.com/docs/model/qwen/qwen3.8-27b) preview a podporuje tool calling i JSON; dostupnost a limity se mohou měnit. Po nastavení nasaďte backend a skutečnou funkci ověřte uživatelským AI zadáním; výsledek testů s mocky živý model nedokazuje.
+
+V Renderu zadejte `Ai__Provider=Groq` a `GROQ_API_KEY`. Volitelná nastavení jsou `Ai__Groq__Model`, `Ai__Groq__BaseUrl`, `Ai__Groq__MaxRetries` (výchozí 1, nejvýše 2), `Ai__Groq__MaxOutputTokens` a `Ai__TimeoutSeconds`. Limit organizace ověřte v Groq Console; hodnoty se liší podle plánu a mohou se změnit. Při výpadku nebo 429 je opakování omezené; delší `Retry-After` se nečeká, uživatel dostane chybu.
+
+Lokálně ponechte Ollamu a model `qwen3:8b`, viz README. Pro Groq při `dotnet run` nastavte `Ai__Provider=Groq` a klíč `GROQ_API_KEY` v prostředí, případně použijte .NET User Secrets pod klíčem `Ai:Groq:ApiKey`. Při spuštění přes Compose použijte `AI_PROVIDER=Groq` a `GROQ_API_KEY` ve vlastním ignorovaném `.env`; zpět na lokální model přepnete nastavením `AI_PROVIDER=Ollama`. Nesdílejte logy nebo snímky s klíči.
+
+## 5. Ověření, obnova a řešení potíží
+
+- Zkontrolujte GitHub Actions (oba kontrolní joby a deploy), Render dashboard a Pages deployment. Na adrese Pages ověřte `/health`, přímé otevření vnořené stránky, registraci, přihlášení a uložení trasy. Nejde o součást automatického CI.
+- Chyby 502/503: ověřte `BACKEND_ORIGIN`, dostupnost Renderu a případné probouzení, environment a logy; po změně nastavení může být nutný nový deploy.
+- Chyby připojení DB: zkontrolujte heslo, TLS, port, session pooler, nastavení `Search Path`, PostGIS, práva a migrace. Nestahujte ani nesdílejte logy obsahující tajné hodnoty.
+- Chyby AI: ověřte výběr providera, správný název modelu, klíč a limity Groq účtu. Při 429 vyčkejte; při 401/403 opravte oprávnění nebo klíč. Testy bez klíče neověřují dostupnost živé služby.
+- Nasazení dvou služeb není atomické; u změn API zachovejte kompatibilitu mezi verzemi. Při chybě zkontrolujte oba dashboardy. Rollback proveďte prostřednictvím historie deploymentů poskytovatelů a zároveň ověřte kompatibilitu databázového schématu; žádný rollback nesmí automaticky mazat DB.
+
+## 6. GitHub Actions a bezpečná aktivace nasazování
+
+V GitHub repozitáři přejděte na Settings → Secrets and variables → Actions. Nejprve zkontrolujte `.github/workflows/ci.yml`, nastavte následující položky a zatím nepovolujte deployment:
+
+| Typ | Název | Kde získat |
+| --- | --- | --- |
+| Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare API token s oprávněním upravovat Pages v příslušném účtu |
+| Secret | `CLOUDFLARE_ACCOUNT_ID` | ID účtu v Cloudflare dashboardu |
+| Secret | `RENDER_DEPLOY_HOOK_URL` | Render služba → Settings → Deploy Hook; celé URL je tajné |
+| Secret | `RENDER_API_KEY` | Render účet → API Keys; pro čtení stavu deploymentu |
+| Variable | `CLOUDFLARE_PAGES_PROJECT` | Přesný název Pages projektu |
+| Variable | `RENDER_SERVICE_ID` | ID služby `srv-...` v Render dashboardu |
+| Variable | `ENABLE_PRODUCTION_DEPLOY` | `true` pouze až se rozhodnete automatické nasazení povolit |
+
+Na Renderu nastavte Auto-Deploy **Off** a na Pages vypněte automatický build/deploy produkční i preview větve. Render nabízí `After CI Checks Pass`, ale zde jej záměrně nepoužíváme současně s deploy hookem: GitHub Actions potřebuje po dokončení všech povinných kontrol spustit přesný otestovaný commit a vyčkat na jeho stav `live`, než nasadí Pages. Jinak by mohlo dojít ke dvojímu nasazení. [Render považuje také skipped checks za úspěšné](https://render.com/docs/deploys#configuring-auto-deploys), takže je důležité nepovažovat samotné povolení této volby za důkaz, že všechny požadované joby skutečně proběhly.
+
+Workflow `ci.yml` běží při pushi a PR. Jeho job nasazení volá samostatný znovupoužitelný `deploy.yml` pouze při pushi do `dev`, po úspěšných kontrolách Linuxu i Windows a při nastavení `ENABLE_PRODUCTION_DEPLOY=true`. Volané workflow používá stejný commit jako CI. Nejprve sestaví frontend, požádá Render o nasazení testovaného SHA, kontroluje jeho stav a po úspěchu nasadí stejný commit na Pages. Aktivace proměnné sama workflow nespustí; další push do `dev` spustí celý proces. Ruční spuštění CI nedělá deployment, slouží pouze ke kontrolám. Dashboardové ruční nasazení obejde CI, proto jej používejte jen po samostatném ověření a se znalostí rizik.
+
+Workflow kontroluje, zda `dev` stále ukazuje na ověřený commit. Render může odpovědět HTTP 202 a zařadit nasazení bez jeho ID: workflow pak frontend nenapublikuje, ale zařazený backend může později doběhnout. Totéž platí při zrušení nebo timeoutu workflow. Pokud se to stane, zkontrolujte Render i Pages před opakováním; deployment obou služeb není atomický.
+
+Pro ochranu interního MCP nastavte v Renderu `Security__RequireMcpSecret=true` a `Security__McpSecret` na náhodný base64url řetězec alespoň 43 znaků. Vygenerovat jej lze pomocí `openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'`. Hodnotu uložte pouze do Render Environment; při ztrátě vygenerujte novou a znovu nasaďte službu. Výchozí lokální režim ochranu nevyžaduje, protože lokální Docker MCP veřejně nepublikuje.

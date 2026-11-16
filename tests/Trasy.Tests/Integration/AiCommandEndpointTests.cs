@@ -17,6 +17,17 @@ namespace Trasy.Tests.Integration;
 public class AiCommandEndpointTests(ApiFactory factory)
 {
     [Fact]
+    public async Task GroqCommand_SelectsRouteThroughMcp()
+    {
+        var body = JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "tool_calls", message = new { tool_calls = new[] { new { function = new { name = "select_route", arguments = "{\"routeNumber\":2}" } } } } } } });
+        using var app = new CommandApp(factory, body, groq: true);
+        using var client = app.Host.CreateClient();
+        var result = await Command(client, Context());
+        Assert.Equal(AiCommandStatus.Completed, result.Status);
+        Assert.Equal(1, result.SelectedIndex);
+        Assert.Equal("qwen/qwen3.8-27b", Assert.Single(app.Model.Requests).GetProperty("model").GetString());
+    }
+    [Fact]
     public async Task AnonymousSelection_UsesActualMcp_AndHidesContextAndCredentialsFromModel()
     {
         using var app = new CommandApp(factory, Tool("select_route", """{"routeNumber":2}"""));
@@ -172,15 +183,21 @@ public class AiCommandEndpointTests(ApiFactory factory)
     {
         public WebApplicationFactory<Program> Host { get; }
         public FakeModel Model { get; }
-        public CommandApp(ApiFactory source, string response)
+        public CommandApp(ApiFactory source, string response, bool groq = false)
         {
             Model = new(response);
             Host = source.WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Ai:McpEndpoint", "http://localhost/mcp");
+                if (groq)
+                {
+                    builder.UseSetting("Ai:Provider", "Groq");
+                    builder.UseSetting("Ai:Groq:ApiKey", "test-key");
+                }
                 builder.ConfigureTestServices(services =>
                 {
                     services.AddHttpClient("Ollama").ConfigurePrimaryHttpMessageHandler(() => Model);
+                    if (groq) services.AddHttpClient("Groq").ConfigurePrimaryHttpMessageHandler(() => Model);
                     services.AddHttpClient("AiMcp").ConfigurePrimaryHttpMessageHandler(() => Host!.Server.CreateHandler());
                 });
             });

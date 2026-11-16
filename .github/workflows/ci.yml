@@ -10,7 +10,9 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Do not cancel a run after Render has accepted its deploy; the latest queued
+  # push will run next. PR runs remain cancellable.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -32,6 +34,8 @@ jobs:
           global-json-file: global.json
       - name: Show .NET SDK and runtime versions
         run: dotnet --info
+      - name: Test Cloudflare Pages proxy
+        run: node --test tests/cloudflare/proxy.test.mjs
       # Includes Docker checks, all projects, all tests and OpenAPI freshness.
       # Testcontainers creates its own database; the application is not started.
       - name: Verify solution and full test suite
@@ -78,3 +82,14 @@ jobs:
       - name: Run unit tests without Docker
         shell: pwsh
         run: dotnet test tests/Trasy.Tests/Trasy.Tests.csproj --configuration Debug --no-build --no-restore --nologo --filter "FullyQualifiedName~Trasy.Tests.Unit"
+
+  deploy-production:
+    name: Deploy verified dev commit
+    needs: [linux-verify, windows-build-unit]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && vars.ENABLE_PRODUCTION_DEPLOY == 'true'
+    uses: ./.github/workflows/deploy.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

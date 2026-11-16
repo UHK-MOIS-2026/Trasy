@@ -69,9 +69,7 @@ public sealed class AiCommandService(IHttpClientFactory clients, IOptions<AiOpti
             schema["additionalProperties"] = false;
             return new { type = "function", function = new { name = tool.Name, description = tool.Description, parameters = schema } };
         }).ToArray();
-        using var ollama = clients.CreateClient("Ollama");
-        using var modelRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(options.Value.Ollama.BaseUrl.TrimEnd('/') + "/"), "api/chat"))
-        { Content = JsonContent.Create(new
+        var payload = new
         {
             model = options.Value.Ollama.Model, stream = false, think = false,
             messages = new[]
@@ -79,11 +77,8 @@ public sealed class AiCommandService(IHttpClientFactory clients, IOptions<AiOpti
                 new { role = "system", content = SystemPrompt + $"\nDostupných variant: {request.Context.CandidateCount}. Aktuální varianta: {(request.Context.SelectedIndex is { } i ? (i + 1).ToString() : "žádná")}. Uložená trasa: {(request.Context.SavedRouteId is null ? "ne" : "ano")}." },
                 new { role = "user", content = request.Prompt },
             }, tools = schemas, options = new { temperature = 0, num_predict = 512, num_ctx = 4096 }, keep_alive = "10m",
-        }) };
-        using var response = await ollama.SendAsync(modelRequest, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (!response.IsSuccessStatusCode) throw new ExternalServiceException("Ollama nemohla zpracovat příkaz.", true);
-        await response.Content.LoadIntoBufferAsync(64 * 1024, ct);
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        };
+        using var json = await AiProvider.SendAsync(clients, options.Value, payload, ct);
         if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object) throw InvalidResponse();
         if (!message.TryGetProperty("tool_calls", out var calls) || calls.ValueKind == JsonValueKind.Null || calls.ValueKind == JsonValueKind.Array && calls.GetArrayLength() == 0)
         {

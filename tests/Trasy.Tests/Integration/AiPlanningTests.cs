@@ -19,6 +19,20 @@ namespace Trasy.Tests.Integration;
 public sealed class AiPlanningTests
 {
     [Fact]
+    public async Task GroqPlan_UsesRealMcpAndValidatesModelArguments()
+    {
+        var body = JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "tool_calls", message = new { tool_calls = new[] { new { function = new { name = "generate_routes", arguments = "{\"distanceKm\":10,\"preferences\":[\"nature\"]}" } } } } } } });
+        await using var factory = new AiFactory(body, groq: true);
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", Request());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
+        Assert.Equal(AiPlanStatus.Ready, plan!.Status);
+        Assert.Equal(3, plan.Candidates.Count);
+        Assert.Equal(3, factory.Pois.Calls);
+        Assert.Equal("qwen/qwen3.8-27b", Assert.Single(factory.Ollama.Requests).GetProperty("model").GetString());
+    }
+
+    [Fact]
     public async Task Plan_UsesToolSchemaAndRealMcpCall_WithoutSendingRouteGeometryToModel()
     {
         await using var factory = new AiFactory(ToolResponse());
@@ -310,7 +324,7 @@ public sealed class AiPlanningTests
     private static string ToolResponse(string name = "generate_routes", string args = """{"activityType":"Hiking","distanceKm":10,"preferences":["nature"]}""") =>
         JsonSerializer.Serialize(new { message = new { role = "assistant", content = "", tool_calls = new[] { new { function = new { name, arguments = JsonDocument.Parse(args).RootElement } } } } });
 
-    private sealed class AiFactory(string json, HttpStatusCode status = HttpStatusCode.OK) : WebApplicationFactory<Program>
+    private sealed class AiFactory(string json, HttpStatusCode status = HttpStatusCode.OK, bool groq = false) : WebApplicationFactory<Program>
     {
         public FakeOllama Ollama { get; } = new(json, status);
         public FakePois Pois { get; } = new();
@@ -325,6 +339,11 @@ public sealed class AiPlanningTests
             builder.UseSetting("Swagger:Enabled", "true");
             builder.UseSetting("Routing:OpenRouteService:ApiKey", "");
             builder.UseSetting("Ai:McpEndpoint", "http://localhost/mcp");
+            if (groq)
+            {
+                builder.UseSetting("Ai:Provider", "Groq");
+                builder.UseSetting("Ai:Groq:ApiKey", "test-key");
+            }
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IGeocodingProvider>();
@@ -332,6 +351,7 @@ public sealed class AiPlanningTests
                 services.RemoveAll<IPoiProvider>();
                 services.AddSingleton<IPoiProvider>(Pois);
                 services.AddHttpClient("Ollama").ConfigurePrimaryHttpMessageHandler(() => Ollama);
+                if (groq) services.AddHttpClient("Groq").ConfigurePrimaryHttpMessageHandler(() => Ollama);
                 services.AddHttpClient("AiMcp").ConfigurePrimaryHttpMessageHandler(() => Server.CreateHandler());
             });
         }
