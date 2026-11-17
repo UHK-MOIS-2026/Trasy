@@ -12,6 +12,7 @@
         </a>
         <Stepper Current="@step" />
         <nav class="account-nav" aria-label="Uživatelský účet">
+            <ThemeToggle />
             <a href="komunita" class="btn btn-outline">Trasy v okolí</a>
             <AuthorizeView>
                 <Authorized Context="auth">
@@ -35,15 +36,29 @@
     {
         <div class="account-alert" role="alert">@accountError</div>
     }
-    <main class="app-main">
-        @Body
-    </main>
+    @if (IsMapStep)
+    {
+        <main class="app-main">
+            @Body
+        </main>
+    }
+    else
+    {
+        <div class="app-scroll">
+            <main class="app-main">
+                @Body
+            </main>
+            <SiteFooter />
+        </div>
+    }
 </div>
 
 @code {
     private int step;
     private bool loggingOut;
     private string? accountError;
+    // Steps 2–4 fill the whole window with a map; the footer would only steal its height.
+    private bool IsMapStep => step is >= 2 and <= 4;
 
     protected override void OnInitialized()
     {

@@ -3,6 +3,49 @@
 @inject IHttpClientFactory HttpFactory
 @inject IJSRuntime JS
 
+@if (Stepped)
+{
+<div class="start-stepped">
+    @if (ShowSearch)
+    {
+    <div class="start-row">
+        <label for="start-query" class="visually-hidden">Obec, ulice nebo místo</label>
+        <input id="start-query" @bind="query" @bind:event="oninput" maxlength="200" placeholder="Obec, ulice nebo místo" onkeydown="if(event.key === 'Enter') event.preventDefault()" />
+        <button type="button" class="btn btn-outline btn-tall" disabled="@searching" @onclick="SearchAsync">@(searching ? "Hledám…" : "Vyhledat")</button>
+        <button type="button" class="btn btn-outline btn-tall" disabled="@locating" @onclick="LocateAsync">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
+            @(locating ? "Zjišťuji…" : "Moje poloha")
+        </button>
+        <button type="button" class="btn btn-outline btn-tall" aria-expanded="@(mapOpen ? "true" : "false")" @onclick="() => mapOpen = !mapOpen">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z" /><path d="M9 4v14M15 6v14" /></svg>
+            @(mapOpen ? "Skrýt mapu" : "Vybrat na mapě")
+        </button>
+    </div>
+    }
+    @if (message is not null) { <p role="status" class="start-message">@message</p> }
+    @if (results.Count > 0)
+    {
+        <ul class="start-results">
+            @foreach (var result in results)
+            {
+                <li><button type="button" class="btn btn-outline" @onclick="() => Choose(result.Name, new(result.Lat, result.Lon))">@result.Name</button></li>
+            }
+        </ul>
+    }
+    <p class="start-chosen">Start: <strong>@State.Start.Name</strong> <span class="muted small">@Coordinates(State.Start.Point)</span></p>
+    @if (mapOpen || !ShowSearch)
+    {
+        <LeafletMap Class="start-map start-map-compact" Scene="Scene" OnPointClick="PickPoint" />
+        <p class="muted small">Kliknutím do mapy start přesunete.</p>
+    }
+    @if (ShowSearch)
+    {
+        <p class="muted small">Adresu hledáme přes <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (Nominatim), nezadávejte důvěrné údaje. Polohu zjišťujeme jen po kliknutí.</p>
+    }
+</div>
+}
+else
+{
 <fieldset class="start-picker">
     <legend>Odkud vyrazíme?</legend>
     @if (ShowSearch)
@@ -30,9 +73,13 @@
     <LeafletMap Class="start-map" Scene="Scene" OnPointClick="PickPoint" />
     <p class="muted small">Vyhledávání: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></p>
 </fieldset>
+}
 
 @code {
     [Parameter] public bool ShowSearch { get; set; } = true;
+    /// <summary>Compact layout for the numbered manual-planning step (design variant B); the parent renders the heading.</summary>
+    [Parameter] public bool Stepped { get; set; }
+    private bool mapOpen = true;
     [Parameter] public EventCallback OnChanged { get; set; }
     private string query = "";
     private string? message;
