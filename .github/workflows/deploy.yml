@@ -67,22 +67,6 @@ jobs:
             echo 'dev has advanced; refusing to deploy an outdated commit.'
             exit 1
           fi
-          
-      - name: Test Supabase connection
-        env:
-          PGPASSWORD: ${{ secrets.SUPABASE_MIGRATION_PASSWORD }}
-        run: |
-          set -eu
-          docker run --rm \
-            -e PGPASSWORD \
-            -e PGSSLMODE=require \
-            postgres:17 \
-            psql -h aws-0-eu-west-1.pooler.supabase.com \
-            -p 5432 \
-            -U postgres.rhkghsaytvzihecnumfm \
-            -d postgres \
-            -v ON_ERROR_STOP=1 \
-            -c "SELECT current_database(), current_user;"
             
       - name: Apply reviewed EF migrations
         timeout-minutes: 10
