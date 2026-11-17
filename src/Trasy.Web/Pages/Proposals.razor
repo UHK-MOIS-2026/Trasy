@@ -18,7 +18,7 @@
                 <p class="summary-text">@State.SubmittedPrompt</p>
             }
             <div class="pill-row">
-                <span class="chip">⚑ @(State.SubmittedWithAi && !State.SubmittedUseMapStart && State.EffectiveParameters is null ? "Start podle promptu" : State.PlannedStart.Name)</span>
+                <span class="chip chip-wrap">⚑ @(State.SubmittedWithAi && !State.SubmittedUseMapStart && State.EffectiveParameters is null ? "Start podle promptu" : State.PlannedStart.Name)</span>
                 @if (State.EffectiveParameters is { } parameters)
                 {
                     <span class="chip">@Format.Activity(parameters.ActivityType) · cíl @Format.Km(parameters.DistanceKm * 1000)</span>

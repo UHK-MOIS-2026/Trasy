@@ -211,6 +211,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 | **ADR-036** | 2026-11-16 | Volitelná Groq inference a CI řízené cloudové nasazení z `dev` | Umožnit cloudové spuštění bez lokální Ollamy a zachovat cookie přihlášení mezi hostingy. | Ollama zůstává výchozí; Groq odpovědi procházejí stávající MCP validací. Pages proxy zajišťuje stejný origin, migrace běží v CI před backendem a deployment je explicitně zapínaný. Bezplatný Render nemá trvalé klíče relací. Postup a omezení: [DEPLOYMENT.md](DEPLOYMENT.md). |
 
+| **ADR-037** | 2026-11-17 | Jednotný vzhled frontendu podle návrhu „Formulář B · Tři kroky“, plná patička (varianta B) a tmavý režim přes CSS proměnné | Tým v návrzích UI (artefakt „Plánovač výletů – návrhy UI“) zvolil variantu B formuláře a patičky; aplikace měla nejednotné zaoblení, velikosti a mezery. | Barvy, zaoblení (18/12 px), výšky ovládacích prvků (44/48 px) a mezery jsou proměnné v `app.css`; obě varianty zadání používají číslované karty. Patička jen na stránkách s posunem, ne na mapových krocích. Tmavý režim sleduje systém, ruční volba se ukládá do `localStorage` (pouze vzhled, žádná autentizační data). Písmo zůstává systémové (Segoe UI), fonty z návrhu nejsou načítány z externího serveru. |
+
 ---
 
 ## 4. Postup implementace a deník změn (Progress Log)
@@ -233,6 +235,13 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 ### Záznamy o postupu (Changelog)
 
 - Automatické EF migrace ze zkontrolovaného commitu před nasazením backendu používají oddělené GitHub secrets a při chybě zastaví deployment. Po sjednocení podmínek workflow je spuštění nadále vázáno na `ENABLE_PRODUCTION_DEPLOY=true` a push do `dev`; nutná je kontrola kompatibility a záloha databáze.
+
+- **2026-11-17 – jednotný vzhled frontendu, patička a tmavý režim (ADR-037):**
+  - Ruční zadání přepracováno podle návrhu B na tři číslované kroky (start s vyhledáním/polohou/sbalitelnou mapou, délka posuvníkem 1–99 km s rychlými volbami a orientačním časem při 4 km/h, zájmy jako dlaždice s ikonami) a přilepenou lištu se shrnutím. AI zadání používá stejné karty (popis, start); přepínač režimů je nad formulářem pro oba režimy. Chování odesílání a validace zůstává.
+  - Styl sjednocen napříč aplikací: společné proměnné pro barvy, zaoblení, výšky prvků a mezery, jednotná tlačítka, pole, karty, nadpisy, zastávky a krokový ukazatel. Panel mapových obrazovek rozšířen na 480 px, dlouhá adresa startu v souhrnu se zalamuje.
+  - Přidána patička `SiteFooter` (o aplikaci, navigace, zdroje dat, licence ODbL) na stránkách s posunem; obsah a patička rolují společně. Mapové kroky 2–4 patičku nemají.
+  - Tmavý režim: tmavé hodnoty proměnných podle `prefers-color-scheme` nebo ruční volby tlačítkem v horní liště (`ThemeToggle`, uloženo v `localStorage`), ztmavené mapové dlaždice a ovládací prvky Leafletu, nastavení vzhledu před prvním vykreslením bez probliknutí.
+  - Ověřeno: build frontendu bez chyb a varování, dev server vrací stránku i nové styly. GUI v prohlížeči nebylo v této relaci ověřeno (prohlížeč nebyl dostupný); vizuální kontrolu provedl uživatel průběžně na screenshotech.
 
 - Nasazení je v samostatném znovupoužitelném workflow `deploy.yml`, které `ci.yml` volá až po úspěchu obou kontrol při povoleném pushi do `dev`; sdílí stejný commit a výslovně předané secrets.
 
@@ -748,4 +757,5 @@ Všechny chyby mají formát ProblemDetails: `{ "status", "title", "detail" }`, 
 | Frontend se zasekne na „97 %“ načítání | Dev server běží se starým buildem. Zastavte `dotnet run` (Ctrl+C), spusťte znovu a v prohlížeči dejte Ctrl+F5. |
 | Divná / stará data | `docker compose -f compose.development.yaml down -v` a znovu `start-backend`. |
 | Mac: DB nenaběhne, hláška o `platform` / `amd64` / `exec format error` | Zapněte Rosetta emulaci (6.1) a restartujte Docker Desktop. |
+| Build frontendu na Windows padá s `ApplyCompressionNegotiation … An item with the same key has already been added` | Cesta byla zadaná s malým písmenem disku (`d:\Trasy\...`). Spusťte build z kořene repozitáře s relativní cestou: `dotnet build src/Trasy.Web`. |
 | Commit odmítnut hláškou o README | Přidejte do README (sekce 4, Changelog) řádek o změně a `git add README.md`. Commit zprávy **anglicky**. |
