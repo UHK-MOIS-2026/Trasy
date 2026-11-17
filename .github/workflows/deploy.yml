@@ -26,7 +26,7 @@ env:
 jobs:
   deploy-production:
     name: Deploy verified dev commit
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && vars.ENABLE_PRODUCTION_DEPLOY == 'false'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && vars.ENABLE_PRODUCTION_DEPLOY == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
