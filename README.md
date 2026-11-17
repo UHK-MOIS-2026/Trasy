@@ -209,7 +209,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 | **ADR-035** | 2026-11-16 | Přechod solution na .NET 10 LTS a přesné SDK 10.0.404 | Podpora .NET 9 skončila; sjednocení SDK zajišťuje stejné sestavování. | Projekty, balíčky, migrační nástroj a Docker obrazy používají .NET 10; `global.json` nepovoluje automatický výběr jiné verze SDK. |
 
-| **ADR-036** | 2026-11-16 | Volitelná Groq inference a CI řízené cloudové nasazení z `dev` | Umožnit cloudové spuštění bez lokální Ollamy a zachovat cookie přihlášení mezi hostingy. | Ollama zůstává výchozí; Groq odpovědi procházejí stávající MCP validací. Pages proxy zajišťuje stejný origin, migrace databáze jsou ruční a deployment je explicitně zapínaný. Bezplatný Render nemá trvalé klíče relací. Postup a omezení: [DEPLOYMENT.md](DEPLOYMENT.md). |
+| **ADR-036** | 2026-11-16 | Volitelná Groq inference a CI řízené cloudové nasazení z `dev` | Umožnit cloudové spuštění bez lokální Ollamy a zachovat cookie přihlášení mezi hostingy. | Ollama zůstává výchozí; Groq odpovědi procházejí stávající MCP validací. Pages proxy zajišťuje stejný origin, migrace běží v CI před backendem a deployment je explicitně zapínaný. Bezplatný Render nemá trvalé klíče relací. Postup a omezení: [DEPLOYMENT.md](DEPLOYMENT.md). |
 
 ---
 
@@ -231,6 +231,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Produkční Compose a základ zabezpečení jsou připravené (5.10, ADR-034). Pro veřejný provoz nastavit doménu/TLS, provozní zálohy a podle potřeb e-mailové ověřování; ověřit skutečný cílový server.
 
 ### Záznamy o postupu (Changelog)
+
+- Automatické EF migrace ze zkontrolovaného commitu před nasazením backendu používají oddělené GitHub secrets a při chybě zastaví deployment. Po sjednocení podmínek workflow je spuštění nadále vázáno na `ENABLE_PRODUCTION_DEPLOY=true` a push do `dev`; nutná je kontrola kompatibility a záloha databáze.
 
 - Nasazení je v samostatném znovupoužitelném workflow `deploy.yml`, které `ci.yml` volá až po úspěchu obou kontrol při povoleném pushi do `dev`; sdílí stejný commit a výslovně předané secrets.
 

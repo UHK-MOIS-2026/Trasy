@@ -11,6 +11,10 @@ on:
         required: true
       RENDER_API_KEY:
         required: true
+      SUPABASE_MIGRATION_CONNECTION:
+        required: true
+      SUPABASE_MIGRATION_PASSWORD:
+        required: true
 
 permissions:
   contents: read
@@ -24,7 +28,7 @@ jobs:
     name: Deploy verified dev commit
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && vars.ENABLE_PRODUCTION_DEPLOY == 'false'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - name: Check out verified commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,6 +58,40 @@ jobs:
       - name: Build Cloudflare Pages frontend
         run: ./scripts/build-pages.sh
       - name: Check current dev commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          current_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha)
+          if [ "$current_sha" != "$GITHUB_SHA" ]; then
+            echo 'dev has advanced; refusing to deploy an outdated commit.'
+            exit 1
+          fi
+      - name: Apply reviewed EF migrations
+        timeout-minutes: 10
+        env:
+          ConnectionStrings__Default: ${{ secrets.SUPABASE_MIGRATION_CONNECTION }}
+          DatabaseConnectionPassword: ${{ secrets.SUPABASE_MIGRATION_PASSWORD }}
+          ASPNETCORE_ENVIRONMENT: Production
+          Database__ApplyMigrationsOnStartup: 'false'
+          Database__SeedDemoData: 'false'
+        run: |
+          set -eu
+          test -n "$ConnectionStrings__Default" && test -n "$DatabaseConnectionPassword" || { echo 'Database migration secrets are missing.'; exit 1; }
+          umask 077
+          log_file="$RUNNER_TEMP/trasy-migration.log"
+          trap 'rm -f "$log_file"' EXIT
+          # Tool output may contain connection details; never print it in CI logs.
+          if ! dotnet tool restore > "$log_file" 2>&1; then
+            echo 'EF tool restore failed; check dependency availability.'
+            exit 1
+          fi
+          if ! dotnet ef database update --project src/Trasy.Api > "$log_file" 2>&1; then
+            echo 'Database migration failed; verify connection, permissions and migration compatibility.'
+            exit 1
+          fi
+          echo 'Database migrations completed.'
+      - name: Check current dev commit after migrations
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
