@@ -72,14 +72,14 @@ jobs:
         timeout-minutes: 10
         env:
           ConnectionStrings__Default: ${{ secrets.SUPABASE_MIGRATION_CONNECTION }}
-          PGPASSWORD: ${{ secrets.SUPABASE_MIGRATION_PASSWORD }}
+          DatabaseConnectionPassword: ${{ secrets.SUPABASE_MIGRATION_PASSWORD }}
           PGSSLMODE: require
           ASPNETCORE_ENVIRONMENT: Production
           Database__ApplyMigrationsOnStartup: 'false'
           Database__SeedDemoData: 'false'
         run: |
           set -eu
-          test -n "$ConnectionStrings__Default" && test -n "$PGPASSWORD" || { echo 'Database migration secrets are missing.'; exit 1; }
+          test -n "$ConnectionStrings__Default" && test -n "$DatabaseConnectionPassword" || { echo 'Database migration secrets are missing.'; exit 1; }
           umask 077
           log_file="$RUNNER_TEMP/trasy-migration.log"
           trap 'rm -f "$log_file"' EXIT

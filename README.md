@@ -234,6 +234,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- Migrační krok GitHub Actions předává databázové heslo přes `DatabaseConnectionPassword`, stejně jako ověřená lokální konfigurace; Npgsql jej sestavuje odděleně od připojovacího řetězce.
+
 - Migrační krok v GitHub Actions při chybě vypíše pouze předdefinovanou diagnostickou kategorii bez detailů, které by mohly obsahovat přihlašovací údaje.
 
 - Automatické EF migrace ze zkontrolovaného commitu před nasazením backendu používají oddělené GitHub secrets a při chybě zastaví deployment. Po sjednocení podmínek workflow je spuštění nadále vázáno na `ENABLE_PRODUCTION_DEPLOY=true` a push do `dev`; nutná je kontrola kompatibility a záloha databáze.
