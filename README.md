@@ -234,6 +234,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- Migrační job obnovuje NuGet závislosti API před spuštěním EF; samostatný runner neobsahuje `obj/project.assets.json` z předchozího CI jobu.
+
 - Diagnostika neúspěšné migrace může na výslovné nastavení samostatného hesla uložit šifrovaný artifact s výstupem EF; otevřený výstup může obsahovat citlivé údaje. Bez hesla se artifact nevytváří.
 
 - Migrační krok GitHub Actions používá `PGPASSWORD`; při selhání vypisuje pouze předem povolené kódy PostgreSQL a typy chyb, nikoli původní chybový výstup obsahující potenciálně citlivé údaje.

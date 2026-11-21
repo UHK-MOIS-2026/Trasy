@@ -108,6 +108,12 @@ jobs:
             encrypt_diagnostic
             exit 1
           fi
+          # Each GitHub job has a fresh checkout; the CI job's obj files are not shared.
+          if ! dotnet restore src/Trasy.Api/Trasy.Api.csproj > "$log_file" 2>&1; then
+            echo 'API dependency restore failed; check NuGet availability.'
+            encrypt_diagnostic
+            exit 1
+          fi
           if ! dotnet ef database update --project src/Trasy.Api > "$log_file" 2>&1; then
             echo 'Database migration failed; verify connection, permissions and migration compatibility.'
             python3 scripts/migration-diagnostics.py "$log_file"
