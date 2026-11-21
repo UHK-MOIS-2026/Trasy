@@ -15,6 +15,8 @@ on:
         required: true
       SUPABASE_MIGRATION_PASSWORD:
         required: true
+      MIGRATION_DIAGNOSTIC_PASSPHRASE:
+        required: false
 
 permissions:
   contents: read
@@ -69,6 +71,7 @@ jobs:
           fi
             
       - name: Apply reviewed EF migrations
+        id: migration
         timeout-minutes: 10
         env:
           ConnectionStrings__Default: ${{ secrets.SUPABASE_MIGRATION_CONNECTION }}
@@ -77,15 +80,32 @@ jobs:
           ASPNETCORE_ENVIRONMENT: Production
           Database__ApplyMigrationsOnStartup: 'false'
           Database__SeedDemoData: 'false'
+          MIGRATION_DIAGNOSTIC_PASSPHRASE: ${{ secrets.MIGRATION_DIAGNOSTIC_PASSPHRASE }}
         run: |
           set -eu
           test -n "$ConnectionStrings__Default" && test -n "$PGPASSWORD" || { echo 'Database migration secrets are missing.'; exit 1; }
           umask 077
           log_file="$RUNNER_TEMP/trasy-migration.log"
           trap 'rm -f "$log_file"' EXIT
+          encrypt_diagnostic() {
+            if [ "${#MIGRATION_DIAGNOSTIC_PASSPHRASE}" -lt 32 ]; then
+              echo 'Encrypted diagnostic unavailable: set a separate passphrase of at least 32 characters.'
+              return
+            fi
+            encrypted="$RUNNER_TEMP/trasy-migration.log.enc"
+            if openssl enc -aes-256-cbc -salt -pbkdf2 -iter 300000 \
+              -in "$log_file" -out "$encrypted" -pass env:MIGRATION_DIAGNOSTIC_PASSPHRASE 2>/dev/null; then
+              echo 'diagnostic_ready=true' >> "$GITHUB_OUTPUT"
+              echo 'Encrypted diagnostic prepared for download.'
+            else
+              rm -f "$encrypted"
+              echo 'Encrypted diagnostic could not be created.'
+            fi
+          }
           # Tool output may contain connection details; never print it in CI logs.
           if ! dotnet tool restore > "$log_file" 2>&1; then
             echo 'EF tool restore failed; check dependency availability.'
+            encrypt_diagnostic
             exit 1
           fi
           if ! dotnet ef database update --project src/Trasy.Api > "$log_file" 2>&1; then
@@ -109,9 +129,18 @@ jobs:
             else
               echo 'Diagnostic: unclassified; check the migration locally without sharing credentials.'
             fi
+            encrypt_diagnostic
             exit 1
           fi
           echo 'Database migrations completed.'
+      - name: Upload encrypted migration diagnostic
+        if: ${{ failure() && steps.migration.outputs.diagnostic_ready == 'true' }}
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: encrypted-migration-diagnostic
+          path: ${{ runner.temp }}/trasy-migration.log.enc
+          if-no-files-found: error
+          retention-days: 1
       - name: Check current dev commit after migrations
         env:
           GH_TOKEN: ${{ github.token }}

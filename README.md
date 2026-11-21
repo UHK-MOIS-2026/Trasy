@@ -234,6 +234,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- Diagnostika neúspěšné migrace může na výslovné nastavení samostatného hesla uložit šifrovaný artifact s výstupem EF; otevřený výstup může obsahovat citlivé údaje. Bez hesla se artifact nevytváří.
+
 - Migrační krok GitHub Actions používá `PGPASSWORD`; při selhání vypisuje pouze předem povolené kódy PostgreSQL a typy chyb, nikoli původní chybový výstup obsahující potenciálně citlivé údaje.
 
 - Migrační krok v GitHub Actions při chybě vypíše pouze předdefinovanou diagnostickou kategorii bez detailů, které by mohly obsahovat přihlašovací údaje.
