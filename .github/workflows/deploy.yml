@@ -90,6 +90,24 @@ jobs:
           fi
           if ! dotnet ef database update --project src/Trasy.Api > "$log_file" 2>&1; then
             echo 'Database migration failed; verify connection, permissions and migration compatibility.'
+            # Report only fixed labels; EF errors may contain database credentials.
+            if grep -Eqi '28P01|password authentication failed' "$log_file"; then
+              echo 'Diagnostic: database authentication failed.'
+            elif grep -Eqi '42501|permission denied|must be owner' "$log_file"; then
+              echo 'Diagnostic: insufficient database permissions or ownership.'
+            elif grep -Eqi '28P02|tenant or user not found' "$log_file"; then
+              echo 'Diagnostic: pooler tenant or user not found.'
+            elif grep -Eqi 'certificate|authenticationexception|SSL|TLS' "$log_file"; then
+              echo 'Diagnostic: TLS or certificate validation failed.'
+            elif grep -Eqi 'connection refused|network is unreachable|name or service not known|no such host|timed out|timeout' "$log_file"; then
+              echo 'Diagnostic: database network or DNS failure or timeout.'
+            elif grep -Eqi 'keyword not supported|format of the initialization string|connection string is not valid' "$log_file"; then
+              echo 'Diagnostic: invalid Npgsql connection string format.'
+            elif grep -Eqi 'type "?geography"? does not exist|function st_|extension "?postgis' "$log_file"; then
+              echo 'Diagnostic: verify PostGIS installation and search path.'
+            else
+              echo 'Diagnostic: unclassified; check the migration locally without sharing credentials.'
+            fi
             exit 1
           fi
           echo 'Database migrations completed.'

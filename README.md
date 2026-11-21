@@ -234,6 +234,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- Migrační krok v GitHub Actions při chybě vypíše pouze předdefinovanou diagnostickou kategorii bez detailů, které by mohly obsahovat přihlašovací údaje.
+
 - Automatické EF migrace ze zkontrolovaného commitu před nasazením backendu používají oddělené GitHub secrets a při chybě zastaví deployment. Po sjednocení podmínek workflow je spuštění nadále vázáno na `ENABLE_PRODUCTION_DEPLOY=true` a push do `dev`; nutná je kontrola kompatibility a záloha databáze.
 
 - **2026-11-17 – jednotný vzhled frontendu, patička a tmavý režim (ADR-037):**
