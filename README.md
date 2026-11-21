@@ -234,7 +234,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
-- Migrační krok GitHub Actions předává databázové heslo přes `DatabaseConnectionPassword`, stejně jako ověřená lokální konfigurace; Npgsql jej sestavuje odděleně od připojovacího řetězce.
+- Migrační krok GitHub Actions používá `PGPASSWORD`; při selhání vypisuje pouze předem povolené kódy PostgreSQL a typy chyb, nikoli původní chybový výstup obsahující potenciálně citlivé údaje.
 
 - Migrační krok v GitHub Actions při chybě vypíše pouze předdefinovanou diagnostickou kategorii bez detailů, které by mohly obsahovat přihlašovací údaje.
 
