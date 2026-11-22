@@ -234,6 +234,12 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- Docker API při nastaveném `PORT` spouští listener na `0.0.0.0:$PORT` a vypíše cílovou adresu do logu. Interní MCP bez vlastního přepsání používá stejný port.
+
+- Push spouští CI pouze na větvi `dev`, aby push do pracovní větve s otevřeným PR nespouštěl druhou sadu stejných kontrol.
+
+- CI a nasazovací workflow mají časové limity jednotlivých kroků; čekání na Render zůstává omezené na 25 minut a kontroly commitu na 45 sekund.
+
 - Registrace vyžaduje minimálně 6 znaků hesla ve všech prostředích.
 - Groq chyby HTTP 400 a 404 se rozlišují od dočasné nedostupnosti, aby bylo možné zkontrolovat model a jeho konfiguraci.
 
@@ -616,7 +622,7 @@ Omezení: Relevantní závislosti a věci mimo rozsah.
 
 Například: „Použij `$trasy-ai-mcp` a ověř zpracování neplatné odpovědi modelu.“ Skills doplňují `AGENTS.md` a README; nemění přidělený rozsah ani oprávnění. Codex je načítá z `.agents/skills/`; pokud se nová skill nezobrazí, začněte novou relaci nebo restartujte klienta.
 
-**CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) se spouští při push, pull requestu a ručně. Linux sestaví celou solution a spustí všechny testy přes `verify.sh`, včetně skutečného PostGIS v Testcontainers a kontroly OpenAPI. Windows sestaví celou solution a spustí pouze unit testy bez Dockeru. Testy používají řízené odpovědi AI; neověřují živou Ollamu, ORS ani chování UI v prohlížeči. První běh workflow na GitHubu zatím nebyl ověřen.
+**CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) se spouští při pushi do větve `dev`, při otevření, aktualizaci nebo znovuotevření pull requestu do libovolné větve a ručně. Linux sestaví celou solution a spustí všechny testy přes `verify.sh`, včetně skutečného PostGIS v Testcontainers a kontroly OpenAPI. Windows sestaví celou solution a spustí pouze unit testy bez Dockeru. Testy používají řízené odpovědi AI; neověřují živou Ollamu, ORS ani chování UI v prohlížeči.
 
 Další etapa: automatizované uživatelské a AI scénáře.
 

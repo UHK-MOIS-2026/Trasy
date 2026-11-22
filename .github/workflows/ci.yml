@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [dev]
   pull_request:
   workflow_dispatch:
 
@@ -25,27 +26,34 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out source
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up .NET from global.json
+        timeout-minutes: 7
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
       - name: Show .NET SDK and runtime versions
+        timeout-minutes: 2
         run: dotnet --info
       - name: Test migration diagnostics
+        timeout-minutes: 2
         run: python3 -m unittest discover -s tests -p test_migration_diagnostics.py
       - name: Test Cloudflare Worker routing
+        timeout-minutes: 2
         run: node --test tests/cloudflare/proxy.test.mjs
       # Includes Docker checks, all projects, all tests and OpenAPI freshness.
       # Testcontainers creates its own database; the application is not started.
       - name: Verify solution and full test suite
+        timeout-minutes: 16
         shell: bash
         env:
           OPENAPI_FAILURE_OUTPUT: ${{ runner.temp }}/trasy-openapi-diagnostic/openapi.json
         run: ./verify.sh
       - name: Check for OpenAPI mismatch document
+        timeout-minutes: 2
         id: openapi-diagnostic
         if: failure()
         shell: bash
@@ -54,6 +62,7 @@ jobs:
             echo "available=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Upload generated OpenAPI document
+        timeout-minutes: 3
         if: failure() && steps.openapi-diagnostic.outputs.available == 'true'
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
         with:
@@ -68,20 +77,25 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out source
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up .NET from global.json
+        timeout-minutes: 7
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
       - name: Show .NET SDK and runtime versions
+        timeout-minutes: 2
         run: dotnet --info
       - name: Build all projects
+        timeout-minutes: 15
         shell: pwsh
         run: dotnet build Trasy.sln --configuration Debug --nologo --disable-build-servers -p:UseSharedCompilation=false
       # Database/MCP/API integration and the OpenAPI check run in linux-verify.
       - name: Run unit tests without Docker
+        timeout-minutes: 10
         shell: pwsh
         run: dotnet test tests/Trasy.Tests/Trasy.Tests.csproj --configuration Debug --no-build --no-restore --nologo --filter "FullyQualifiedName~Trasy.Tests.Unit"
 

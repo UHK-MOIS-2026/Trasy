@@ -33,18 +33,22 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Check out verified commit
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up .NET from global.json
+        timeout-minutes: 7
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
       - name: Set up Node.js
+        timeout-minutes: 5
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Validate deployment settings
+        timeout-minutes: 2
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -83,13 +87,15 @@ jobs:
           case "$RENDER_DEPLOY_HOOK_URL" in https://api.render.com/deploy/*\?*) ;; *) echo 'Invalid Render deploy hook URL'; exit 1 ;; esac
           [[ "$RENDER_SERVICE_ID" =~ ^srv-[a-zA-Z0-9]+$ ]] || { echo 'Invalid Render service ID'; exit 1; }
       - name: Build Cloudflare Workers frontend
+        timeout-minutes: 12
         run: ./scripts/build-worker.sh
       - name: Check current dev commit
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          current_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha)
+          current_sha=$(timeout 45s gh api "repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha)
           if [ "$current_sha" != "$GITHUB_SHA" ]; then
             echo 'dev has advanced; refusing to deploy an outdated commit.'
             exit 1
@@ -165,6 +171,7 @@ jobs:
           fi
           echo 'Database migrations completed.'
       - name: Upload encrypted migration diagnostic
+        timeout-minutes: 3
         if: ${{ failure() && steps.migration.outputs.diagnostic_ready == 'true' }}
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
         with:
@@ -173,11 +180,12 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Check current dev commit after migrations
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          current_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha)
+          current_sha=$(timeout 45s gh api "repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha)
           if [ "$current_sha" != "$GITHUB_SHA" ]; then
             echo 'dev has advanced; refusing to deploy an outdated commit.'
             exit 1
@@ -213,19 +221,21 @@ jobs:
             esac
             sleep 15
           done
-          echo 'Render deployment did not become live within 25 minutes.'
+          echo 'Render deployment did not become live within 25 minutes; check its status in Render before retrying. It may still be running.'
           exit 1
       - name: Check current dev commit before Cloudflare
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          current_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha)
+          current_sha=$(timeout 45s gh api "repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha)
           if [ "$current_sha" != "$GITHUB_SHA" ]; then
             echo 'dev has advanced; refusing to deploy an outdated commit.'
             exit 1
           fi
       - name: Deploy Cloudflare Worker
+        timeout-minutes: 10
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
