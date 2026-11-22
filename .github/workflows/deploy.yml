@@ -55,7 +55,20 @@ jobs:
           RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
         run: |
           set -eu
-          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$RENDER_DEPLOY_HOOK_URL" && test -n "$RENDER_API_KEY" && test -n "$RENDER_SERVICE_ID" || { echo 'Missing deployment settings'; exit 1; }
+          missing=0
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID RENDER_DEPLOY_HOOK_URL RENDER_API_KEY; do
+            if [[ -z "${!name}" ]]; then
+              printf 'Missing GitHub Actions repository secret: %s\n' "$name" >&2
+              missing=1
+            fi
+          done
+          for name in CLOUDFLARE_WORKER_NAME CLOUDFLARE_BACKEND_ORIGIN RENDER_SERVICE_ID; do
+            if [[ -z "${!name}" ]]; then
+              printf 'Missing GitHub Actions repository variable: %s\n' "$name" >&2
+              missing=1
+            fi
+          done
+          if [[ "$missing" -ne 0 ]]; then exit 1; fi
           [[ "$CLOUDFLARE_WORKER_NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || { echo 'Set CLOUDFLARE_WORKER_NAME to the existing Worker name.'; exit 1; }
           node --input-type=module <<'JS'
           try {

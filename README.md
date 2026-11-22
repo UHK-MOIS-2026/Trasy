@@ -234,6 +234,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- Kontrola nastavení deploymentu vypíše názvy všech chybějících GitHub Actions secrets a proměnných bez jejich hodnot.
+
 - **2026-11-22 – Cloudflare Workers:** Workflow nasazuje Blazor a proxy na existující Worker. ADR-036 nyní používá Workers Static Assets a GitHub proměnné `CLOUDFLARE_WORKER_NAME` a `CLOUDFLARE_BACKEND_ORIGIN`. Podrobnosti jsou v [DEPLOYMENT.md](DEPLOYMENT.md).
 
 - Migrační job obnovuje NuGet závislosti API před spuštěním EF; samostatný runner neobsahuje `obj/project.assets.json` z předchozího CI jobu.
