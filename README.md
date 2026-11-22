@@ -234,6 +234,9 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- Registrace vyžaduje minimálně 6 znaků hesla ve všech prostředích.
+- Groq chyby HTTP 400 a 404 se rozlišují od dočasné nedostupnosti, aby bylo možné zkontrolovat model a jeho konfiguraci.
+
 - Kontrola nastavení deploymentu vypíše názvy všech chybějících GitHub Actions secrets a proměnných bez jejich hodnot.
 
 - **2026-11-22 – Cloudflare Workers:** Workflow nasazuje Blazor a proxy na existující Worker. ADR-036 nyní používá Workers Static Assets a GitHub proměnné `CLOUDFLARE_WORKER_NAME` a `CLOUDFLARE_BACKEND_ORIGIN`. Podrobnosti jsou v [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -647,7 +650,7 @@ REQUIRE_HTTPS=true
 
 Pak znovu spusťte Compose s přestavbou. Caddy automaticky vyřídí a obnovuje certifikát; jeho data musí zůstat v persistentním volume. `REQUIRE_HTTPS=true` vynutí Secure cookie i za TLS proxy. Výchozí localhost HTTP slouží pro lokální ověření, publikuje porty pouze na `127.0.0.1` a tuto hodnotu nechává false. Veřejné nasazení vyžaduje také `WEB_BIND_ADDRESS=0.0.0.0`. Automatické veřejné TLS nelze ověřit bez skutečné domény a příslušného DNS/portů.
 
-Produkční baseline zachovává HttpOnly/Lax cookie, nová hesla vyžadují alespoň 10 znaků a zavádí globální rozpočty **120 auth požadavků/min** a **30 POST AI/planning požadavků/min za API instanci**, bez fronty (429 + Retry-After). Nejde o per-IP limit; nedůvěřujeme libovolným forwarded hlavičkám proxy. Limity lze měnit `Security__AuthRequestsPerMinute` / `Security__ExpensiveRequestsPerMinute`. Při více instancích musí být limit sdílený; platí i dřívější požadavek na sdílený Nominatim limiter. Potvrzování e-mailů, služba rozesílání e-mailů a automatické zálohy nejsou tímto nasazením zavedené.
+Produkční baseline zachovává HttpOnly/Lax cookie, nová hesla vyžadují alespoň 6 znaků a zavádí globální rozpočty **120 auth požadavků/min** a **30 POST AI/planning požadavků/min za API instanci**, bez fronty (429 + Retry-After). Nejde o per-IP limit; nedůvěřujeme libovolným forwarded hlavičkám proxy. Limity lze měnit `Security__AuthRequestsPerMinute` / `Security__ExpensiveRequestsPerMinute`. Při více instancích musí být limit sdílený; platí i dřívější požadavek na sdílený Nominatim limiter. Potvrzování e-mailů, služba rozesílání e-mailů a automatické zálohy nejsou tímto nasazením zavedené.
 
 **Ollama na hostiteli:** API používá `http://host.docker.internal:11434` (lze změnit `OLLAMA_BASE_URL`). Compose obsahuje `host-gateway` i pro Linux. Na Linuxu musí Ollama naslouchat na rozhraní dostupném z Dockeru, nestačí výchozí loopback; `OLLAMA_HOST` nastavte na příslušnou hostitelskou adresu a přístup omezte na Docker síť/firewall, nepublikujte port 11434 do internetu. Přesné nastavení podle OS a kontrolu skutečného využití GPU pomocí `ollama ps` popisuje [oficiální FAQ Ollamy](https://docs.ollama.com/faq). Na macOS Docker Desktop nepředává GPU Ollamě v kontejneru, proto nativní proces zachováváme.
 

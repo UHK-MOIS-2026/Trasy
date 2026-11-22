@@ -75,6 +75,20 @@ public sealed class GroqProviderTests
         Assert.True(error.IsTransient); Assert.Equal(2, count);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task Groq_InvalidRequest_IsReportedAsConfigurationError(HttpStatusCode status)
+    {
+        var count = 0;
+        var handler = new Handler((_, _) => { count++; return Task.FromResult(new HttpResponseMessage(status)); });
+        var error = await Assert.ThrowsAsync<ExternalServiceException>(() =>
+            AiProvider.SendAsync(new Factory(handler), Options(), new { model = "x" }, default));
+        Assert.False(error.IsTransient);
+        Assert.Contains("nastavení modelu", error.Message);
+        Assert.Equal(1, count);
+    }
+
     [Fact]
     public async Task Groq_LongRetryAfter_DoesNotRetry()
     {

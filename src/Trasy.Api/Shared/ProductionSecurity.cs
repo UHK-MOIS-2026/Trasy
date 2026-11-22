@@ -13,7 +13,6 @@ public static class ProductionSecurity
         IConfiguration configuration, IHostEnvironment environment)
     {
         if (!environment.IsProduction()) return services;
-        services.PostConfigure<IdentityOptions>(options => options.Password.RequiredLength = Math.Max(10, options.Password.RequiredLength));
         services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
         {
             options.Cookie.HttpOnly = true;

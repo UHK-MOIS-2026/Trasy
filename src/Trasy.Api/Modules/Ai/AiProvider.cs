@@ -52,6 +52,8 @@ public static class AiProvider
                 }
                 if (groq && response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                     throw new ExternalServiceException("Poskytovatel AI odmítl přístup. Zkontrolujte konfiguraci klíče.");
+                if (groq && response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+                    throw new ExternalServiceException("Poskytovatel AI odmítl požadavek. Zkontrolujte dostupnost a nastavení modelu.");
                 throw new ExternalServiceException(response.StatusCode == HttpStatusCode.TooManyRequests
                     ? "Poskytovatel AI překročil limit požadavků. Zkuste to později."
                     : "Poskytovatel AI není dostupný. Zkuste to později.", true);

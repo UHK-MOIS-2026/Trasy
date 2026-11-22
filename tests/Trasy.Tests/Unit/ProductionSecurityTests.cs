@@ -15,11 +15,11 @@ namespace Trasy.Tests.Unit;
 public class ProductionSecurityTests
 {
     [Theory]
-    [InlineData("Production", true, 10, CookieSecurePolicy.Always)]
-    [InlineData("Production", false, 10, CookieSecurePolicy.SameAsRequest)]
+    [InlineData("Production", true, 6, CookieSecurePolicy.Always)]
+    [InlineData("Production", false, 6, CookieSecurePolicy.SameAsRequest)]
     [InlineData("Development", true, 6, CookieSecurePolicy.SameAsRequest)]
     [InlineData("Testing", false, 6, CookieSecurePolicy.SameAsRequest)]
-    public void ProductionPolicy_StrengthensPasswordsAndConfiguredCookie_WithoutChangingDevDefaults(
+    public void ProductionPolicy_PreservesPasswordLengthAndConfiguresCookie(
         string environment, bool https, int passwordLength, CookieSecurePolicy cookiePolicy)
     {
         var services = new ServiceCollection();

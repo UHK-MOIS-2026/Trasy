@@ -55,6 +55,7 @@ Lokálně ponechte Ollamu a model `qwen3:8b`, viz README. Pro Groq při `dotnet 
 - Chyby připojení DB: zkontrolujte heslo, TLS, port, session pooler, nastavení `Search Path`, PostGIS, práva a migrace. Nestahujte ani nesdílejte logy obsahující tajné hodnoty.
 - Volitelně lze při neúspěšné migraci získat šifrovaný artifact `encrypted-migration-diagnostic`: nastavte v GitHub Actions secret `MIGRATION_DIAGNOSTIC_PASSPHRASE` na samostatné dlouhé náhodné heslo (nejméně 32 znaků), které není databázovým heslem. Artifact se uchovává jeden den. Heslo ani dešifrovaný výstup nesdílejte; před sdílením konkrétní chyby odstraňte citlivé údaje. Bez tohoto secretu artifact nevzniká.
 - Chyby AI: ověřte výběr providera, správný název modelu, klíč a limity Groq účtu. Při 429 vyčkejte; při 401/403 opravte oprávnění nebo klíč. Testy bez klíče neověřují dostupnost živé služby.
+- Groq výchozí model `qwen/qwen3.8-27b` není totožný s lokálním `qwen3:8b`. Ověřte také případné přepsání `Ai__Groq__Model` v Renderu. Při startu z textu může geokódování vrátit více shod a vyžádat upřesnění; volba startu na mapě tento krok přeskočí. HTTP 400/404 od Groqu znamená odmítnutý požadavek a vyžaduje kontrolu modelu a jeho konfigurace.
 - Nasazení dvou služeb není atomické; u změn API zachovejte kompatibilitu mezi verzemi. Při chybě zkontrolujte oba dashboardy. Rollback proveďte prostřednictvím historie deploymentů poskytovatelů a zároveň ověřte kompatibilitu databázového schématu; žádný rollback nesmí automaticky mazat DB.
 
 ## 6. GitHub Actions a bezpečná aktivace nasazování
