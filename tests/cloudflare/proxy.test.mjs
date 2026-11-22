@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { proxy } from "../../functions/_shared/proxy.js";
+import { proxy } from "../../deploy/cloudflare/proxy.mjs";
+import worker from "../../deploy/cloudflare/worker.mjs";
 
 const env = { BACKEND_ORIGIN: "https://backend.example" };
 
@@ -24,7 +25,7 @@ test("forwards a same-origin API request and preserves authentication cookies", 
     body: "{}",
   });
 
-  const response = await proxy({ request, env });
+  const response = await worker.fetch(request, env);
   assert.equal(forwarded.url, "https://backend.example/api/auth/login?useCookies=true");
   assert.equal(forwarded.headers.get("cookie"), "trasy.auth=old");
   assert.equal(forwarded.headers.get("x-forwarded-host"), null);
@@ -56,7 +57,23 @@ test("blocks redirects and reports an unavailable backend", async (t) => {
     status: 302, headers: { Location: "https://evil.example/" },
   }));
   const request = new Request("https://pages.example/health");
-  const response = await proxy({ request, env });
+  const response = await worker.fetch(request, env);
   assert.equal(response.status, 502);
   assert.equal(response.headers.get("location"), null);
+});
+
+test("serves frontend routes from the assets binding and blocks internal endpoints", async () => {
+  const request = new Request("https://trasy.example/komunita");
+  const bindings = {
+    ASSETS: {
+      fetch(received) {
+        assert.equal(received, request);
+        return new Response("Blazor assets");
+      },
+    },
+  };
+  assert.equal(await (await worker.fetch(request, bindings)).text(), "Blazor assets");
+  for (const path of ["/mcp", "/mcp/tools", "/swagger", "/swagger/index.html"]) {
+    assert.equal((await worker.fetch(new Request(`https://trasy.example${path}`), bindings)).status, 404);
+  }
 });

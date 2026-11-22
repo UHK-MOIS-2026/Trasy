@@ -209,7 +209,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 | **ADR-035** | 2026-11-16 | Přechod solution na .NET 10 LTS a přesné SDK 10.0.404 | Podpora .NET 9 skončila; sjednocení SDK zajišťuje stejné sestavování. | Projekty, balíčky, migrační nástroj a Docker obrazy používají .NET 10; `global.json` nepovoluje automatický výběr jiné verze SDK. |
 
-| **ADR-036** | 2026-11-16 | Volitelná Groq inference a CI řízené cloudové nasazení z `dev` | Umožnit cloudové spuštění bez lokální Ollamy a zachovat cookie přihlášení mezi hostingy. | Ollama zůstává výchozí; Groq odpovědi procházejí stávající MCP validací. Pages proxy zajišťuje stejný origin, migrace běží v CI před backendem a deployment je explicitně zapínaný. Bezplatný Render nemá trvalé klíče relací. Postup a omezení: [DEPLOYMENT.md](DEPLOYMENT.md). |
+| **ADR-036** | 2026-11-16 | Volitelná Groq inference a CI řízené cloudové nasazení z `dev` | Umožnit cloudové spuštění bez lokální Ollamy a zachovat cookie přihlášení mezi hostingy. | Ollama zůstává výchozí; Groq odpovědi procházejí stávající MCP validací. Cloudflare Worker zajišťuje stejný origin, migrace běží v CI před backendem a deployment je explicitně zapínaný. Bezplatný Render nemá trvalé klíče relací. Postup a omezení: [DEPLOYMENT.md](DEPLOYMENT.md). |
 
 | **ADR-037** | 2026-11-17 | Jednotný vzhled frontendu podle návrhu „Formulář B · Tři kroky“, plná patička (varianta B) a tmavý režim přes CSS proměnné | Tým v návrzích UI (artefakt „Plánovač výletů – návrhy UI“) zvolil variantu B formuláře a patičky; aplikace měla nejednotné zaoblení, velikosti a mezery. | Barvy, zaoblení (18/12 px), výšky ovládacích prvků (44/48 px) a mezery jsou proměnné v `app.css`; obě varianty zadání používají číslované karty. Patička jen na stránkách s posunem, ne na mapových krocích. Tmavý režim sleduje systém, ruční volba se ukládá do `localStorage` (pouze vzhled, žádná autentizační data). Písmo zůstává systémové (Segoe UI), fonty z návrhu nejsou načítány z externího serveru. |
 
@@ -233,6 +233,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Produkční Compose a základ zabezpečení jsou připravené (5.10, ADR-034). Pro veřejný provoz nastavit doménu/TLS, provozní zálohy a podle potřeb e-mailové ověřování; ověřit skutečný cílový server.
 
 ### Záznamy o postupu (Changelog)
+
+- **2026-11-22 – Cloudflare Workers:** Workflow nasazuje Blazor a proxy na existující Worker. ADR-036 nyní používá Workers Static Assets a GitHub proměnné `CLOUDFLARE_WORKER_NAME` a `CLOUDFLARE_BACKEND_ORIGIN`. Podrobnosti jsou v [DEPLOYMENT.md](DEPLOYMENT.md).
 
 - Migrační job obnovuje NuGet závislosti API před spuštěním EF; samostatný runner neobsahuje `obj/project.assets.json` z předchozího CI jobu.
 

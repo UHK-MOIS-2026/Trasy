@@ -1,10 +1,10 @@
-# Nasazení Trasy: Cloudflare Pages, Render, Supabase a Groq
+# Nasazení Trasy: Cloudflare Workers, Render, Supabase a Groq
 
 Tento postup předpokládá, že máte oprávnění spravovat repozitář a jednotlivé účty. Výchozí CI/CD je připraveno, ale jeho aktivaci provedete vy. Větev pro nasazení je `dev`. Přesný stav projektu a architekturu najdete také v [README.md](README.md).
 
 ## Důležitá omezení bezplatných služeb
 
-Render Free [uspává službu po 15 minutách](https://render.com/docs/free); probuzení může trvat přibližně minutu. Souborový systém je dočasný, včetně klíčů ASP.NET Data Protection: po uspání/restartu mohou být uživatelé odhlášeni a potvrzovací tokeny neplatné. Render tento tarif nedoporučuje pro spolehlivý produkční provoz. Supabase může [pozastavit neaktivní Free projekt](https://supabase.com/docs/guides/platform/free-project-pausing); data pravidelně zálohujte samostatně. Pages Functions čerpají limit Workers. Groq Free má omezený počet požadavků a tokenů; skutečné limity ověřte ve svém účtu na [Limits](https://console.groq.com/settings/limits).
+Render Free [uspává službu po 15 minutách](https://render.com/docs/free); probuzení může trvat přibližně minutu. Souborový systém je dočasný, včetně klíčů ASP.NET Data Protection: po uspání/restartu mohou být uživatelé odhlášeni a potvrzovací tokeny neplatné. Render tento tarif nedoporučuje pro spolehlivý produkční provoz. Supabase může [pozastavit neaktivní Free projekt](https://supabase.com/docs/guides/platform/free-project-pausing); data pravidelně zálohujte samostatně. Volání proxy podléhají limitům Workers. Groq Free má omezený počet požadavků a tokenů; skutečné limity ověřte ve svém účtu na [Limits](https://console.groq.com/settings/limits).
 
 Lokální Ollama na vašem počítači není z Renderu dostupná. Pro cloud nastavte Groq, pro lokální vývoj zůstává Ollama. Bez ORS klíče se generují ukázkové trasy; přepočet přes zastávky ORS vyžaduje. Nová DB je prázdná, POI je třeba samostatně importovat.
 
@@ -32,11 +32,13 @@ V [Render](https://render.com/) vytvořte Web Service na Free plánu a připojte
 
 V Render → Environment nastavte alespoň `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__Default` a `DatabaseConnectionPassword` ze Supabase, `Database__ApplyMigrationsOnStartup=false`, `Database__SeedDemoData=false`, `Security__RequireHttps=true`, `Ai__Provider=Groq` a `GROQ_API_KEY` z Groq Console. Render přiděluje `PORT`. Volitelně nastavte `Routing__OpenRouteService__ApiKey` podle svého ORS účtu. Změny nastavení se projeví až v nově nasazené instanci. Hesla ani API klíče neukládejte do Git repozitáře.
 
-## 3. Cloudflare Pages
+## 3. Cloudflare Workers
 
-V Cloudflare → Workers & Pages vytvořte Pages projekt; produkční větev nastavte na `dev`. Funkce Pages zajišťuje společný origin pro frontend a API, aby prohlížeč používal stejné HttpOnly cookie jako při lokálním provozu. V projektu Pages nastavte produkční `BACKEND_ORIGIN` na přesnou HTTPS origin Render služby bez cesty, například `https://<sluzba>.onrender.com`. Hodnota je veřejná adresa, nikoliv secret.
+V Cloudflare → Workers & Pages otevřete existující Worker `trasy`. Jeho jméno použijte jako `CLOUDFLARE_WORKER_NAME` a HTTPS adresu Renderu uložte do `CLOUDFLARE_BACKEND_ORIGIN` v GitHub Actions Variables. Workflow předá tuto adresu Workeru jako `BACKEND_ORIGIN`. Zadejte například `https://<sluzba>.onrender.com` bez `/api`. Adresa je veřejná.
 
-Při nasazování přes GitHub Actions vypněte v Pages automatické produkční i preview deploymenty, aby neobcházely CI. Build příkaz je `./scripts/build-pages.sh`, výstup `build/pages/wwwroot`; při GitHub Actions se sestavení i Wrangler spouštějí v kořeni repozitáře, aby se zahrnula složka `functions/`. Pages zajišťuje SPA fallback; statické assety pocházejí z výstupu Blazor publish. Podrobnosti k nasazení Functions přes Wrangler jsou v [dokumentaci Cloudflare](https://developers.cloudflare.com/pages/functions/get-started/).
+Pro API token použijte **Account → Workers Scripts → Edit**, omezené na účet s Workerem. Do `CLOUDFLARE_ACCOUNT_ID` patří ID téhož účtu. Pokud má Worker zapnuté vlastní Git sestavování a nasazování, vypněte automatické nasazení v Cloudflare, aby publikování řídilo jen GitHub Actions.
+
+`./scripts/build-worker.sh` publikuje Blazor do `build/worker/wwwroot`. `wrangler.jsonc` nastavuje SPA routing a předávání `/api` a `/health` na Render pod stejnou doménou, tedy i se stávajícími přihlašovacími cookies. Workflow používá `wrangler deploy`. U stávajícího Workeru `trasy` v účtu `michalsyriste` lze dál používat `trasy.michalsyriste.workers.dev`. [Nasazování Workers](https://developers.cloudflare.com/workers/static-assets/)
 
 ## 4. Groq a Ollama
 
@@ -48,8 +50,8 @@ Lokálně ponechte Ollamu a model `qwen3:8b`, viz README. Pro Groq při `dotnet 
 
 ## 5. Ověření, obnova a řešení potíží
 
-- Zkontrolujte GitHub Actions (oba kontrolní joby a deploy), Render dashboard a Pages deployment. Na adrese Pages ověřte `/health`, přímé otevření vnořené stránky, registraci, přihlášení a uložení trasy. Nejde o součást automatického CI.
-- Chyby 502/503: ověřte `BACKEND_ORIGIN`, dostupnost Renderu a případné probouzení, environment a logy; po změně nastavení může být nutný nový deploy.
+- Zkontrolujte GitHub Actions (oba kontrolní joby a deploy), Render dashboard a nasazení Workeru. Na adrese Workeru ověřte `/health`, přímé otevření vnořené stránky, registraci, přihlášení a uložení trasy. Nejde o součást automatického CI.
+- Chyby 502/503: ověřte GitHub proměnnou `CLOUDFLARE_BACKEND_ORIGIN`, dostupnost Renderu a jeho logy. Změna proměnné se projeví při dalším nasazení Workeru.
 - Chyby připojení DB: zkontrolujte heslo, TLS, port, session pooler, nastavení `Search Path`, PostGIS, práva a migrace. Nestahujte ani nesdílejte logy obsahující tajné hodnoty.
 - Volitelně lze při neúspěšné migraci získat šifrovaný artifact `encrypted-migration-diagnostic`: nastavte v GitHub Actions secret `MIGRATION_DIAGNOSTIC_PASSPHRASE` na samostatné dlouhé náhodné heslo (nejméně 32 znaků), které není databázovým heslem. Artifact se uchovává jeden den. Heslo ani dešifrovaný výstup nesdílejte; před sdílením konkrétní chyby odstraňte citlivé údaje. Bez tohoto secretu artifact nevzniká.
 - Chyby AI: ověřte výběr providera, správný název modelu, klíč a limity Groq účtu. Při 429 vyčkejte; při 401/403 opravte oprávnění nebo klíč. Testy bez klíče neověřují dostupnost živé služby.
@@ -61,21 +63,22 @@ V GitHub repozitáři přejděte na Settings → Secrets and variables → Actio
 
 | Typ | Název | Kde získat |
 | --- | --- | --- |
-| Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare API token s oprávněním upravovat Pages v příslušném účtu |
+| Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare API token s oprávněním upravovat Workers Scripts v příslušném účtu |
 | Secret | `CLOUDFLARE_ACCOUNT_ID` | ID účtu v Cloudflare dashboardu |
 | Secret | `RENDER_DEPLOY_HOOK_URL` | Render služba → Settings → Deploy Hook; celé URL je tajné |
 | Secret | `RENDER_API_KEY` | Render účet → API Keys; pro čtení stavu deploymentu |
 | Secret | `SUPABASE_MIGRATION_CONNECTION` | Npgsql připojovací řetězec k Supabase session pooleru bez hesla, včetně TLS a search path |
 | Secret | `SUPABASE_MIGRATION_PASSWORD` | Heslo databázového účtu pro migrace |
-| Variable | `CLOUDFLARE_PAGES_PROJECT` | Přesný název Pages projektu |
+| Variable | `CLOUDFLARE_WORKER_NAME` | Název existujícího Workeru, např. `trasy` |
+| Variable | `CLOUDFLARE_BACKEND_ORIGIN` | HTTPS adresa služby na Renderu bez cesty |
 | Variable | `RENDER_SERVICE_ID` | ID služby `srv-...` v Render dashboardu |
 | Variable | `ENABLE_PRODUCTION_DEPLOY` | `true` pouze až se rozhodnete automatické nasazení povolit |
 
-Na Renderu nastavte Auto-Deploy **Off** a na Pages vypněte automatický build/deploy produkční i preview větve. Render nabízí `After CI Checks Pass`, ale zde jej záměrně nepoužíváme současně s deploy hookem: GitHub Actions potřebuje po dokončení všech povinných kontrol spustit přesný otestovaný commit a vyčkat na jeho stav `live`, než nasadí Pages. Jinak by mohlo dojít ke dvojímu nasazení. [Render považuje také skipped checks za úspěšné](https://render.com/docs/deploys#configuring-auto-deploys), takže je důležité nepovažovat samotné povolení této volby za důkaz, že všechny požadované joby skutečně proběhly.
+Na Renderu nastavte Auto-Deploy **Off** a na Workeru vypněte automatické Git nasazování. Render nabízí `After CI Checks Pass`, ale zde jej záměrně nepoužíváme současně s deploy hookem: GitHub Actions potřebuje po dokončení všech povinných kontrol spustit přesný otestovaný commit a vyčkat na jeho stav `live`, než nasadí Worker. Jinak by mohlo dojít ke dvojímu nasazení. [Render považuje také skipped checks za úspěšné](https://render.com/docs/deploys#configuring-auto-deploys), takže je důležité nepovažovat samotné povolení této volby za důkaz, že všechny požadované joby skutečně proběhly.
 
-Workflow `ci.yml` běží při pushi a PR. Jeho job nasazení volá samostatný znovupoužitelný `deploy.yml` pouze při pushi do `dev`, po úspěšných kontrolách Linuxu i Windows a při nastavení `ENABLE_PRODUCTION_DEPLOY=true`. Volané workflow používá stejný commit jako CI. Nejprve sestaví frontend, poté aplikuje EF migrace ze stejného commitu na Supabase pomocí dvou databázových secrets; při chybě zastaví nasazení. Následně požádá Render o nasazení testovaného SHA, kontroluje jeho stav a po úspěchu nasadí stejný commit na Pages. Aktivace proměnné sama workflow nespustí; další push do `dev` spustí celý proces. Ruční spuštění CI nedělá deployment, slouží pouze ke kontrolám. Dashboardové ruční nasazení obejde CI, proto jej používejte jen po samostatném ověření a se znalostí rizik.
+Workflow `ci.yml` běží při pushi a PR. Jeho job nasazení volá samostatný znovupoužitelný `deploy.yml` pouze při pushi do `dev`, po úspěšných kontrolách Linuxu i Windows a při nastavení `ENABLE_PRODUCTION_DEPLOY=true`. Volané workflow používá stejný commit jako CI. Nejprve sestaví frontend, poté aplikuje EF migrace ze stejného commitu na Supabase pomocí dvou databázových secrets; při chybě zastaví nasazení. Následně požádá Render o nasazení testovaného SHA, kontroluje jeho stav a po úspěchu nasadí stejný commit na Workers. Aktivace proměnné sama workflow nespustí; další push do `dev` spustí celý proces. Ruční spuštění CI nedělá deployment, slouží pouze ke kontrolám. Dashboardové ruční nasazení obejde CI, proto jej používejte jen po samostatném ověření a se znalostí rizik.
 
-Workflow kontroluje, zda `dev` stále ukazuje na ověřený commit. Render může odpovědět HTTP 202 a zařadit nasazení bez jeho ID: workflow pak frontend nenapublikuje, ale zařazený backend může později doběhnout. Totéž platí při zrušení nebo timeoutu workflow. Pokud se to stane, zkontrolujte Render i Pages před opakováním; deployment obou služeb není atomický.
+Workflow kontroluje, zda `dev` stále ukazuje na ověřený commit. Render může odpovědět HTTP 202 a zařadit nasazení bez jeho ID: workflow pak frontend nenapublikuje, ale zařazený backend může později doběhnout. Totéž platí při zrušení nebo timeoutu workflow. Pokud se to stane, zkontrolujte Render i Workers před opakováním; deployment obou služeb není atomický.
 
 Pro ochranu interního MCP nastavte v Renderu `Security__RequireMcpSecret=true` a `Security__McpSecret` na náhodný base64url řetězec alespoň 43 znaků. Vygenerovat jej lze pomocí `openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'`. Hodnotu uložte pouze do Render Environment; při ztrátě vygenerujte novou a znovu nasaďte službu. Výchozí lokální režim ochranu nevyžaduje, protože lokální Docker MCP veřejně nepublikuje.
 

@@ -36,7 +36,7 @@ jobs:
         run: dotnet --info
       - name: Test migration diagnostics
         run: python3 -m unittest discover -s tests -p test_migration_diagnostics.py
-      - name: Test Cloudflare Pages proxy
+      - name: Test Cloudflare Worker routing
         run: node --test tests/cloudflare/proxy.test.mjs
       # Includes Docker checks, all projects, all tests and OpenAPI freshness.
       # Testcontainers creates its own database; the application is not started.

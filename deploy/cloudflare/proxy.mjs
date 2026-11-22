@@ -1,4 +1,4 @@
-// The browser stays on the Pages origin; only the operator chooses the backend.
+// The browser stays on the Worker origin. The operator configures the backend.
 export async function proxy(context) {
   const incoming = new URL(context.request.url);
   const origin = context.request.headers.get("Origin");
