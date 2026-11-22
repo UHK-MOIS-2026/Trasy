@@ -40,6 +40,7 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
         Start určuje režim v následující serverové zprávě. Počet alternativ a aktivitu Hiking doplní server.
         Neposílej activityType, start, latitude, longitude ani alternatives.
         V režimu startu z promptu vyplň startPlace názvem nebo adresou výchozího místa výslovně uvedeného uživatelem.
+        Skloňovaný název obce převeď do základního tvaru pro vyhledávání: „v Adršpachu“ → „Adršpach“, „z Hradce Králové“ → „Hradec Králové“.
         Nikdy si místo nedomýšlej. Zachovej upřesnění města/obce i ulice. Pokud start chybí či není jasné odkud vyrazit,
         nevolej nástroj a požádej o doplnění startovacího místa. Více zastávek není více startů.
         V režimu mapy je vybraný bod závazný i pokud text zmiňuje jiné místo. startPlace neposílej a název místa ignoruj.
@@ -110,7 +111,7 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
             properties["startPlace"] = new JsonObject
             {
                 ["type"] = "string", ["minLength"] = 3, ["maxLength"] = 200,
-                ["description"] = "Výchozí místo nebo adresa výslovně uvedená v promptu; nic neodhaduj.",
+                ["description"] = "Výslovně uvedené výchozí místo nebo adresa pro vyhledávání. Název obce v základním tvaru bez předložky; nic neodhaduj.",
             };
             schema["required"]!.AsArray().Add("startPlace");
         }

@@ -234,6 +234,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- AI má výslovný pokyn vyhledávat české obce v základním tvaru. Při HTTP 429 plánovač zobrazí srozumitelnou výzvu k vyčkání a využije údaj `Retry-After`, pokud je dostupný.
+
 - Docker API při nastaveném `PORT` spouští listener na `0.0.0.0:$PORT` a vypíše cílovou adresu do logu. Interní MCP bez vlastního přepsání používá stejný port.
 
 - Push spouští CI pouze na větvi `dev`, aby push do pracovní větve s otevřeným PR nespouštěl druhou sadu stejných kontrol.

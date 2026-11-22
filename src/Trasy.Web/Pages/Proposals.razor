@@ -72,7 +72,7 @@
         {
             <div class="alert" role="alert">@error</div>
             <button type="button" class="btn btn-outline" @onclick="Generate">Zkusit znovu</button>
-            <a href="" class="back-link">Upravit zadání nebo vybrat trasu ručně</a>
+            <a href="" class="back-link">@(State.SubmittedWithAi ? "Upravit zadání nebo přepnout na ruční plánování" : "Upravit zadání")</a>
         }
         else if (State.Candidates is { } candidates)
         {
@@ -232,7 +232,7 @@
             if (IsCurrent(currentGeneration, revision))
                 error = cancellation.IsCancellationRequested
                     ? "Hledání bylo zrušeno. Můžete jej zkusit znovu nebo upravit zadání."
-                    : "Zpracování trvalo příliš dlouho. Zkuste to znovu nebo použijte ruční plánování.";
+                    : "Zpracování trvalo příliš dlouho. Zkuste to znovu.";
         }
         catch (HttpRequestException)
         {
@@ -268,7 +268,15 @@
 
     private static async Task<string> ReadError(HttpResponseMessage response, CancellationToken ct)
     {
-        var fallback = $"Návrhy se nepodařilo načíst (chyba {(int)response.StatusCode}). Zkuste to znovu nebo zvolte ruční plánování.";
+        if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+        {
+            var retry = response.Headers.RetryAfter;
+            var delay = retry?.Delta ?? (retry?.Date is { } date ? date - DateTimeOffset.UtcNow : TimeSpan.Zero);
+            return delay > TimeSpan.Zero
+                ? $"Plánovač má příliš mnoho požadavků. Zkuste to znovu přibližně za {Math.Ceiling(delay.TotalSeconds):0} s."
+                : "Plánovač má příliš mnoho požadavků. Zkuste to za chvíli znovu.";
+        }
+        var fallback = $"Návrhy se nepodařilo načíst (chyba {(int)response.StatusCode}). Zkuste to znovu.";
         try
         {
             var problem = await response.Content.ReadFromJsonAsync<ApiProblemDetails>(ct);
