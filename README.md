@@ -234,6 +234,12 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- **2026-11-25 – AI plánování: „AI vrátila neplatné plánovací parametry“:**
+  - Příčina 1: `qwen3:8b` u promptu bez zájmů vynechává prázdné pole `preferences` (Ollama nevynucuje `required` ze schématu). Backend chybějící klíč považoval za neplatnou odpověď. Nově chybějící `preferences` = žádné preference; explicitní `null` a ostatní kontroly argumentů modelu zůstávají beze změny.
+  - Příčina 2: po opravě 1 končil prompt „…na Velkém náměstí v Hradci Králové“ žádostí o upřesnění. Nominatim pro jedno náměstí vrací více OSM objektů (plocha, pěší komunikace, bod) do ~70 m od sebe a pravidlo „právě jeden výsledek“ je považovalo za nejednoznačné. Nově výsledky do 1 km od prvního (`SamePlaceRadiusMeters`) tvoří jedno místo a použije se první (nejrelevantnější); stejnojmenná místa v různých obcích dál vyžadují upřesnění.
+  - Testy: nový test vynechaných preferencí (reálná odpověď modelu; bez opravy selhává) a test více výsledků jednoho místa; test nejednoznačného startu používá realisticky vzdálené obce (dříve shodné souřadnice). 78 AI testů prošlo.
+  - Živě (qwen3:8b na CPU, ORS, Nominatim): zadaný prompt → Ready, 15 km, 3 reálné okruhy (12,8 s); „8 km z Velkého náměstí“ bez obce → správně upřesnění; Adršpach s přírodou a vyhlídkami → Ready s preferencemi. Pozorování: ORS `round_trip` u Adršpachu vrátil pro 10 km okruhy 15–16 km (nižší skóre délky) – samostatné téma.
+
 - **2026-11-25 – nová adresa openrouteservice API:**
   - Plánování končilo chybou `openrouteservice failed (410): Gone`. HeiGIT 2026-11-24 vypnul `api.openrouteservice.org` ve prospěch `api.heigit.org/<služba>/<verze>` ([oznámení](https://ask.openrouteservice.org/t/deprecating-api-openrouteservice-org-in-favour-of-api-heigit-org/7912)); stará adresa vrací 410 všem požadavkům bez ohledu na klíč.
   - Výchozí `Routing:OpenRouteService:BaseUrl` (kód i `appsettings.json`) změněn na `https://api.heigit.org/openrouteservice`. Existující API klíče, hlavička `Authorization`, formát požadavku/odpovědi, `round_trip` i profil `foot-hiking` zůstávají beze změny. Kdo má `BaseUrl` přepsané v prostředí (např. nasazení), musí ho upravit také.
