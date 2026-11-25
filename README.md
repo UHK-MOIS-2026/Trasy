@@ -234,6 +234,11 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- **2026-11-25 – „Zobrazit trasu na mapě“ bez zastávek, mezera v kartě mapy:**
+  - Na `/zastavky` je tlačítko „Zobrazit trasu na mapě“ dostupné vždy, když není zaškrtnutá žádná zastávka. Pokud uživatel po přepočtu vše odškrtl, pokračuje s původním okruhem (obnoví se před přechodem). Nepotvrzený neprázdný výběr dál blokuje přechod, aby se nezobrazila/neuložila trasa bez zvolených zastávek. Stavová hláška pro prázdný výběr už nežádá přepočet.
+  - Plovoucí karta výsledné mapy (`/mapa`) neměla mezi tlačítky a panelem „Pokračovat pomocí AI“ mezeru; panel má nově odstup 1,5 rem.
+  - Ověřeno v Edge (Playwright): nic nezaškrtnuto → povoleno; zaškrtnuto bez přepočtu → zakázáno; po přepočtu → povoleno (9,8 km); po přepočtu vše odškrtnuto → povoleno a mapa ukazuje původní okruh (9,9 km); mezera 23 px, vizuální kontrola screenshotem, bez chyb konzole.
+
 - **2026-11-25 – výběr zastávek kliknutím do mapy:**
   - Na `/zastavky` tečka POI v mapě zaškrtne/odškrtne odpovídající místo v seznamu (stejné `Toggle` jako checkbox: limit 10 s vysvětlující hláškou, během přepočtu se ignoruje). Tooltip tečky uvádí „kliknutím vyberete/odeberete“, klikací tečky jsou o 1 px větší a seznam se posune na zvolenou položku (fokus checkboxu). `LeafletMap` má volitelný `OnPoiClick`; ostatní mapy zůstávají beze změny.
   - Vlajka startu na mapě s klikacími tečkami nepřijímá kliknutí – trasy začínají v místech s nejhustšími POI a vlajka (28 px) jinak zakrývala tečky kolem startu.

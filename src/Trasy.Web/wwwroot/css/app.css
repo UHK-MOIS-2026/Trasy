@@ -481,6 +481,8 @@ label:has(> input[type=checkbox]), label:has(> input[type=radio]) { font-weight:
     overflow-y: auto;
     box-shadow: var(--shadow);
 }
+/* The floating card stacks its children without a gap; separate the AI card from the action buttons. */
+.floating-card > .ai-command-panel { margin-top: 1.5rem; }
 .route-head { display: flex; align-items: center; gap: .7rem; }
 .route-head h2 { font-size: 1.3rem; }
 .stop-order { margin: .6rem 0 .9rem; padding-left: 1.3rem; display: grid; gap: .4rem; }

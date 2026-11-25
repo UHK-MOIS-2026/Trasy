@@ -23,7 +23,9 @@
             <p class="muted small">Vyberte nejvýše @MaxStops zastávek a potvrďte přepočet. Zachováme přibližný tvar okruhu a pořadí míst podél původní trasy; délka a čas se mohou změnit. Trasa vede po dostupné pěší cestě nejvýše 100 m od bodu zastávky.</p>
             @if (State.HasPendingStops)
             {
-                <p role="status">Výběr zastávek se změnil. Mapa a údaje zatím ukazují poslední potvrzenou trasu; před pokračováním ji přepočítejte.</p>
+                <p role="status">@(State.ChosenStops.Count == 0
+                    ? "Nemáte vybranou žádnou zastávku. Pokračovat můžete s původním okruhem."
+                    : "Výběr zastávek se změnil. Mapa a údaje zatím ukazují poslední potvrzenou trasu; před pokračováním ji přepočítejte.")</p>
             }
             @if (message is not null) { <p role="status">@message</p> }
             @if (error is not null) { <p class="alert" role="alert">@error</p> }
@@ -51,7 +53,7 @@
                 {
                     <button type="button" class="btn btn-primary" disabled="@busy" @onclick="RecalculateAsync">@(busy ? "Přepočítávám…" : State.ChosenStops.Count == 0 ? "Obnovit původní okruh" : "Přepočítat trasu přes zastávky")</button>
                 }
-                <button type="button" class="btn btn-outline" disabled="@(busy || State.HasPendingStops)" @onclick='() => Nav.NavigateTo("mapa")'>Zobrazit trasu na mapě →</button>
+                <button type="button" class="btn btn-outline" disabled="@(busy || !CanShowOnMap)" @onclick="ShowOnMap">Zobrazit trasu na mapě →</button>
                 @if (busy) { <button type="button" class="btn btn-outline" @onclick="Cancel">Zrušit přepočet</button> }
                 else if (State.HasPendingStops || State.HasRecalculatedRoute)
                 {
@@ -112,6 +114,18 @@
             try { await checkbox.FocusAsync(preventScroll: false); }
             catch (InvalidOperationException) { } // element no longer rendered
         }
+    }
+
+    // With no stops ticked the user wants the loop as it is; only an unconfirmed non-empty selection blocks the map
+    // (it would otherwise show and save a route that does not pass through the chosen stops).
+    private bool CanShowOnMap => !State.HasPendingStops || State.ChosenStops.Count == 0;
+
+    private void ShowOnMap()
+    {
+        if (busy || !CanShowOnMap) return;
+        // Everything was unticked after a recalculation: continue with the original loop.
+        if (State.HasPendingStops) State.RestoreOriginalRoute();
+        Nav.NavigateTo("mapa");
     }
 
     private void Restore()
