@@ -36,7 +36,8 @@
                         var chosen = State.ChosenStops.Contains(poi.Id);
                         <li class="@(chosen ? "chosen" : null)" @key="poi.Id">
                             <label>
-                                <input type="checkbox" checked="@chosen" disabled="@(!chosen && State.ChosenStops.Count >= MaxStops)" @onchange="() => Toggle(poi.Id)" />
+                                <input type="checkbox" checked="@chosen" disabled="@(!chosen && State.ChosenStops.Count >= MaxStops)" @onchange="() => Toggle(poi.Id)"
+                                       @ref="checkboxes[poi.Id]" />
                                 <span class="stop-name">@(poi.Name ?? "Bez názvu")</span>
                                 <span class="chip">@PlanState.CategoryLabel(poi.Category)</span>
                                 <span class="muted small">@poi.DistanceFromRouteMeters.ToString("0") m od původní trasy</span>
@@ -58,7 +59,7 @@
                 }
             </div>
         </aside>
-        <section class="map-pane"><LeafletMap Class="map-fill" Scene="scene" /></section>
+        <section class="map-pane"><LeafletMap Class="map-fill" Scene="scene" OnPoiClick="ToggleFromMap" /></section>
     </div>
 }
 
@@ -82,6 +83,35 @@
         if (!State.ChosenStops.Remove(id) && State.ChosenStops.Count < MaxStops) State.ChosenStops.Add(id);
         message = error = null;
         BuildScene(false);
+    }
+
+    private readonly Dictionary<Guid, ElementReference> checkboxes = [];
+    private Guid? focusAfterRender;
+
+    // Same rules as the checkboxes; the list disables extra checkboxes, the map has to explain the limit.
+    private void ToggleFromMap(Guid id)
+    {
+        if (busy || !Pois.Any(p => p.Id == id)) return;
+        if (!State.ChosenStops.Contains(id) && State.ChosenStops.Count >= MaxStops)
+        {
+            error = null;
+            message = $"Lze vybrat nejvýše {MaxStops} zastávek. Nejdřív některou odeberte.";
+            return;
+        }
+        Toggle(id);
+        // The matching item may be far down the list; focusing its checkbox scrolls it into view.
+        focusAfterRender = id;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusAfterRender is not { } id) return;
+        focusAfterRender = null;
+        if (!disposed && checkboxes.TryGetValue(id, out var checkbox))
+        {
+            try { await checkbox.FocusAsync(preventScroll: false); }
+            catch (InvalidOperationException) { } // element no longer rendered
+        }
     }
 
     private void Restore()

@@ -6,4 +6,5 @@ public record MapScene(GeoPoint? Start, IReadOnlyList<MapRoute> Routes, IReadOnl
 /// <param name="Coordinates">GeoJSON order: [lon, lat].</param>
 public record MapRoute(int Index, double[][] Coordinates, string Color, bool Active);
 
-public record MapPoi(double Lat, double Lon, string Label, bool Chosen);
+/// <param name="Id">POI id passed back to <c>LeafletMap.OnPoiClick</c> when the dot is clicked.</param>
+public record MapPoi(double Lat, double Lon, string Label, bool Chosen, Guid? Id = null);

@@ -18,6 +18,11 @@
     [Parameter] public MapScene? Scene { get; set; }
     [Parameter] public EventCallback<int> OnRouteClick { get; set; }
     [Parameter] public EventCallback<GeoPoint> OnPointClick { get; set; }
+    /// <summary>When set, POI dots become clickable and report their <see cref="MapPoi.Id"/>.</summary>
+    [Parameter] public EventCallback<Guid> OnPoiClick { get; set; }
+
+    [JSInvokable]
+    public Task PoiClicked(string id) => Guid.TryParse(id, out var poiId) ? OnPoiClick.InvokeAsync(poiId) : Task.CompletedTask;
 
     [JSInvokable]
     public Task PointClicked(double lat, double lon) => OnPointClick.InvokeAsync(new GeoPoint(lat, lon));
@@ -41,7 +46,7 @@
         if (!disposed && module is not null && Scene is not null && !ReferenceEquals(Scene, drawn))
         {
             drawn = Scene;
-            await module.InvokeVoidAsync("render", element, Scene);
+            await module.InvokeVoidAsync("render", element, Scene, OnPoiClick.HasDelegate);
         }
     }
 

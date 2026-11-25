@@ -15,7 +15,7 @@ export function init(el, lat, lon, zoom, interactive, dotnet) {
     el._vyletnik = { map, layer: L.layerGroup().addTo(map), dotnet };
 }
 
-export function render(el, scene) {
+export function render(el, scene, poisClickable = false) {
     const state = el._vyletnik;
     if (!state) return;
     const { map, layer, dotnet } = state;
@@ -35,18 +35,26 @@ export function render(el, scene) {
     }
 
     for (const p of scene.pois) {
-        L.circleMarker([p.lat, p.lon], {
-            radius: p.chosen ? 7 : 5, color: '#1f5c3f', weight: 2, fillColor: p.chosen ? '#1f5c3f' : '#fff', fillOpacity: 1
-        }).bindTooltip(p.label).addTo(layer);
+        const clickable = poisClickable && p.id;
+        // Clickable dots are slightly larger so they are easier to hit.
+        const marker = L.circleMarker([p.lat, p.lon], {
+            radius: p.chosen ? (clickable ? 8 : 7) : (clickable ? 6 : 5), color: '#1f5c3f', weight: 2,
+            fillColor: p.chosen ? '#1f5c3f' : '#fff', fillOpacity: 1, bubblingMouseEvents: false
+        }).bindTooltip(clickable ? `${p.label} · kliknutím ${p.chosen ? 'odeberete' : 'vyberete'}` : p.label);
+        if (clickable) marker.on('click', () => dotnet.invokeMethodAsync('PoiClicked', p.id));
+        marker.addTo(layer);
     }
 
     if (scene.start) {
         const icon = L.divIcon({ className: 'start-pin', html: '⚑', iconSize: [28, 28] });
-        L.marker([scene.start.lat, scene.start.lon], { icon }).bindTooltip('Start').addTo(layer);
+        // Routes start where POIs are densest; with clickable dots the flag must let clicks through to them.
+        L.marker([scene.start.lat, scene.start.lon], { icon, interactive: !poisClickable }).bindTooltip('Start').addTo(layer);
         bounds.extend([scene.start.lat, scene.start.lon]);
     }
 
-    if (scene.fit && bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40], maxZoom: routes.length ? 19 : 15 });
+    // Not animated: leaving the page during the zoom animation removed the map mid-transition and Leaflet
+    // then threw "Cannot read properties of undefined (reading '_leaflet_pos')" from _onZoomTransitionEnd.
+    if (scene.fit && bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40], maxZoom: routes.length ? 19 : 15, animate: false });
 }
 
 export function dispose(el) {

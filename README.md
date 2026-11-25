@@ -90,7 +90,7 @@ Služby hlásí chyby výjimkami `DomainValidationException` / `NotFoundExceptio
 - Backend načte skutečná POI podle ID a v PostGIS ověří vzdálenost do 500 m od původního okruhu. Souřadnice zastávek neurčuje klient. Zastávky se řadí podle projekce podél původní geometrie; sedm pomocných kotev přibližně zachová tvar okruhu. Začátek i konec směrují na původní start.
 - `IWaypointRouteGenerator` volá ORS `foot-hiking` s uspořádanými souřadnicemi, bez `round_trip`; bod se přichytí k dostupné cestě nejvýše do 100 m. Začátek/konec geometrie se proto mohou od původního bodu o tuto toleranci lišit. [ORS directions](https://giscience.github.io/openrouteservice/hosted-api-restrictions) dovoluje nejvýše 50 waypointů; tento algoritmus jich používá nejvýše 19. Jde o přibližné zachování okruhu, nikoli optimalizaci pořadí zastávek nebo záruku původní délky.
 - Výstup: `{ route: RouteCandidateDto, orderedStopIds: Guid[] }` s novou geometrií, skutečnou délkou/časem, dostupným stoupáním, skóre a aktualizovanými POI. Kontroluje se uzavření, start a vzdálenost zvolených POI do 100 m od nové trasy; zvolené zastávky se zachovají v odpovědi i při limitu 50 POI. Nenapojitelná zastávka nebo neplatný vstup → 400, chybná externí odpověď → 502, nedostupná služba / chybějící klíč ORS → 503. Bez ORS se nevytvářejí falešné přímé spojnice.
-- Frontend `/zastavky` nabízí explicitní přepočet a obnovení původního okruhu. Neodesílá požadavek po každém checkboxu. Než se potvrdí změněný výběr, nelze přejít k uložení nezměněné geometrie. Selhání/zrušení zachová původní/poslední potvrzenou trasu i výběr; přepnutí na jiného kandidáta výběr resetuje. Ukládá se nová geometrie, nikoli samostatný itinerář zastávek do DB.
+- Frontend `/zastavky` nabízí explicitní přepočet a obnovení původního okruhu. Zastávky lze vybírat checkboxem v seznamu i kliknutím na tečku v mapě (stejná pravidla, limit 10 vysvětlí hláška; seznam se posune na zvolenou položku). Neodesílá požadavek po každém checkboxu. Než se potvrdí změněný výběr, nelze přejít k uložení nezměněné geometrie. Selhání/zrušení zachová původní/poslední potvrzenou trasu i výběr; přepnutí na jiného kandidáta výběr resetuje. Ukládá se nová geometrie, nikoli samostatný itinerář zastávek do DB.
 
 Chyby externích služeb: nedostupný start (ORS kód 2010) → `400`; rate limit / výpadek → `503`; ostatní → `502`.
 
@@ -233,6 +233,12 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Produkční Compose a základ zabezpečení jsou připravené (5.10, ADR-034). Pro veřejný provoz nastavit doménu/TLS, provozní zálohy a podle potřeb e-mailové ověřování; ověřit skutečný cílový server.
 
 ### Záznamy o postupu (Changelog)
+
+- **2026-11-25 – výběr zastávek kliknutím do mapy:**
+  - Na `/zastavky` tečka POI v mapě zaškrtne/odškrtne odpovídající místo v seznamu (stejné `Toggle` jako checkbox: limit 10 s vysvětlující hláškou, během přepočtu se ignoruje). Tooltip tečky uvádí „kliknutím vyberete/odeberete“, klikací tečky jsou o 1 px větší a seznam se posune na zvolenou položku (fokus checkboxu). `LeafletMap` má volitelný `OnPoiClick`; ostatní mapy zůstávají beze změny.
+  - Vlajka startu na mapě s klikacími tečkami nepřijímá kliknutí – trasy začínají v místech s nejhustšími POI a vlajka (28 px) jinak zakrývala tečky kolem startu.
+  - Opraveno: rychlý odchod ze stránky během animovaného přiblížení mapy (`fitBounds`) vyhodil v Leafletu nezachycenou chybu `Cannot read properties of undefined (reading '_leaflet_pos')`. Přiblížení na obsah scény je nově bez animace; uživatelské zoomování animované zůstává.
+  - Ověřeno v Edge (Playwright): klik na tečku 9 px od středu vlajky vybere právě dané místo (počítadlo 1/10, plná tečka, položka v seznamu viditelná a zaměřená), druhý klik výběr zruší; bez chyb konzole a chybového pruhu, chyba `_leaflet_pos` se v opakovaných bězích již neobjevila. Limit 10 zastávek přes mapu nebyl živě proklikán. Release build frontendu bez varování, 8 testů `PlanState` prošlo.
 
 - **2026-11-25 – AI plánování: „AI vrátila neplatné plánovací parametry“:**
   - Příčina 1: `qwen3:8b` u promptu bez zájmů vynechává prázdné pole `preferences` (Ollama nevynucuje `required` ze schématu). Backend chybějící klíč považoval za neplatnou odpověď. Nově chybějící `preferences` = žádné preference; explicitní `null` a ostatní kontroly argumentů modelu zůstávají beze změny.
