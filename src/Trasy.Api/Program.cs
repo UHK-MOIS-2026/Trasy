@@ -24,7 +24,7 @@ builder.Services
     .AddProductionSecurity(builder.Configuration, builder.Environment);
 
 builder.Services.AddExceptionHandler<AppExceptionHandler>();
-builder.Services.AddProblemDetails();
+builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = ProblemTitles.UseCzechTitle);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 // Swashbuckle reads the MVC JSON options when generating schemas, so enums must be strings there too.
 builder.Services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(o =>

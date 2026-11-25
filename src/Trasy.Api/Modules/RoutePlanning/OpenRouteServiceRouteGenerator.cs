@@ -29,7 +29,8 @@ public sealed class OpenRouteServiceOptions
 /// Real round trips over OSM paths via openrouteservice "round_trip". Each alternative uses a different seed.
 /// Free tier limits: ~2 000 directions requests per day, 40 per minute (one request per alternative).
 /// </summary>
-public sealed class OpenRouteServiceRouteGenerator(HttpClient http, IOptions<OpenRouteServiceOptions> options)
+public sealed class OpenRouteServiceRouteGenerator(
+    HttpClient http, IOptions<OpenRouteServiceOptions> options, ILogger<OpenRouteServiceRouteGenerator>? logger = null)
     : IRouteGenerator, IWaypointRouteGenerator
 {
     private const int UnroutablePointErrorCode = 2010;
@@ -107,7 +108,7 @@ public sealed class OpenRouteServiceRouteGenerator(HttpClient http, IOptions<Ope
             !double.IsFinite(summary.Duration) || summary.Duration <= 0 ||
             feature.Properties.Ascent is { } ascent && (!double.IsFinite(ascent) || ascent < 0))
         {
-            throw new ExternalServiceException("openrouteservice returned no route.");
+            throw new ExternalServiceException("Služba plánování tras nevrátila žádnou trasu.");
         }
 
         var line = Geo.LineString(coordinates.Select(c => new Coordinate(c[0], c[1])));
@@ -124,7 +125,7 @@ public sealed class OpenRouteServiceRouteGenerator(HttpClient http, IOptions<Ope
         _ => throw new ArgumentOutOfRangeException(nameof(activity), activity, null),
     };
 
-    private static async Task ThrowForErrorAsync(HttpResponseMessage response, string field, CancellationToken ct)
+    private async Task ThrowForErrorAsync(HttpResponseMessage response, string field, CancellationToken ct)
     {
         OrsErrorResponse? error = null;
         try
@@ -139,14 +140,18 @@ public sealed class OpenRouteServiceRouteGenerator(HttpClient http, IOptions<Ope
         if (error?.Error?.Code == UnroutablePointErrorCode || field == "stopIds" && error?.Error?.Code == 2009)
         {
             ValidationErrors.Throw(field, field == "start"
-                ? "No path or road was found near the start point."
+                ? "V okolí startu nebyla nalezena žádná pěší cesta. Zvolte jiný start."
                 : "Pro některý bod nebyla nalezena dostupná pěší cesta do 100 m. Upravte start nebo výběr zastávek.");
         }
 
+        // The user gets a Czech message; the provider's own detail stays in the log for diagnostics
+        // (e.g. the 410 "Deprecated HeiGIT API URL" when api.openrouteservice.org was switched off).
+        logger?.LogWarning("openrouteservice returned {StatusCode} {Reason}: code {OrsCode}, {OrsMessage}",
+            (int)response.StatusCode, response.ReasonPhrase, error?.Error?.Code, error?.Error?.Message);
         throw new ExternalServiceException(
             response.StatusCode == HttpStatusCode.TooManyRequests
-                ? "openrouteservice rate limit exceeded, try again later."
-                : $"openrouteservice failed ({(int)response.StatusCode}): {error?.Error?.Message ?? response.ReasonPhrase}",
+                ? "Služba plánování tras je přetížená (limit požadavků). Zkuste to za chvíli."
+                : $"Služba plánování tras vrátila chybu (HTTP {(int)response.StatusCode}). Zkuste to později.",
             isTransient: response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable
                 || field == "stopIds" && (int)response.StatusCode >= 500);
     }

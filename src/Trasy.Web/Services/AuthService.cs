@@ -71,7 +71,9 @@ public sealed class AuthService(IHttpClientFactory clients, AuthStateProvider au
         try
         {
             var problem = await response.Content.ReadFromJsonAsync<ApiProblemDetails>(cancellationToken: ct);
-            var validation = problem?.Errors?.Values.SelectMany(messages => messages).FirstOrDefault();
+            // Show every problem at once (e.g. all unmet password rules), not just the first one.
+            var messages = problem?.Errors?.Values.SelectMany(m => m).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().ToList();
+            var validation = messages is { Count: > 0 } ? string.Join(" ", messages) : null;
             return validation ?? problem?.Detail ?? problem?.Title ?? fallback;
         }
         catch (Exception exception) when (exception is JsonException or NotSupportedException)
