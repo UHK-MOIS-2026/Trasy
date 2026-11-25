@@ -43,6 +43,22 @@ public class OpenRouteServiceRouteGeneratorTests
             JsonDocument.Parse(r.Body).RootElement.GetProperty("options").GetProperty("round_trip").GetProperty("seed").GetInt32()).Order());
     }
 
+    [Theory]
+    [InlineData("https://ors.test/openrouteservice")]
+    [InlineData("https://ors.test/openrouteservice/")]
+    public async Task BaseUrlWithPathPrefix_KeepsPrefix(string baseUrl)
+    {
+        // The API lives under a path since HeiGIT moved it to api.heigit.org/openrouteservice.
+        var handler = new FakeHandler(_ => Respond(HttpStatusCode.OK, RouteJson));
+        var generator = new OpenRouteServiceRouteGenerator(new HttpClient(handler),
+            Options.Create(new OpenRouteServiceOptions { ApiKey = "secret-key", BaseUrl = baseUrl }));
+
+        await generator.GenerateLoopsAsync(
+            new RouteGenerationRequest(Geo.Point(50.2092, 15.8328), ActivityType.Hiking, 10_000, 1), default);
+
+        Assert.Equal("https://ors.test/openrouteservice/v2/directions/foot-hiking/geojson", Assert.Single(handler.Requests).Uri);
+    }
+
     [Fact]
     public async Task UnroutableStart_IsValidationError()
     {

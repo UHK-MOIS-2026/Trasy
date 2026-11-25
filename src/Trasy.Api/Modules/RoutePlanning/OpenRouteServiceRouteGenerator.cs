@@ -15,7 +15,11 @@ public sealed class OpenRouteServiceOptions
     /// <summary>API key from https://openrouteservice.org (keep it in user-secrets / env, never in git).</summary>
     public string? ApiKey { get; set; }
 
-    public string BaseUrl { get; set; } = "https://api.openrouteservice.org";
+    /// <summary>
+    /// HeiGIT moved the API to api.heigit.org/openrouteservice; the old api.openrouteservice.org host
+    /// answers 410 Gone since 2026-11-24. Existing API keys work with the new URL.
+    /// </summary>
+    public string BaseUrl { get; set; } = "https://api.heigit.org/openrouteservice";
 
     /// <summary>Number of generated waypoints of the loop; more points = rounder loop (ORS allows 2–30).</summary>
     public int Points { get; set; } = 4;

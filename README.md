@@ -234,6 +234,12 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- **2026-11-25 – nová adresa openrouteservice API:**
+  - Plánování končilo chybou `openrouteservice failed (410): Gone`. HeiGIT 2026-11-24 vypnul `api.openrouteservice.org` ve prospěch `api.heigit.org/<služba>/<verze>` ([oznámení](https://ask.openrouteservice.org/t/deprecating-api-openrouteservice-org-in-favour-of-api-heigit-org/7912)); stará adresa vrací 410 všem požadavkům bez ohledu na klíč.
+  - Výchozí `Routing:OpenRouteService:BaseUrl` (kód i `appsettings.json`) změněn na `https://api.heigit.org/openrouteservice`. Existující API klíče, hlavička `Authorization`, formát požadavku/odpovědi, `round_trip` i profil `foot-hiking` zůstávají beze změny. Kdo má `BaseUrl` přepsané v prostředí (např. nasazení), musí ho upravit také.
+  - Nový test ověřuje, že základní URL s cestou (`/openrouteservice`) se při skládání endpointu zachová; 20 testů ORS/waypoint routingu prošlo.
+  - Živě ověřeno s klíčem z `.env` přes API v Dockeru: generování 3 okruhů z Hradce Králové (10 km) za 0,7 s – reálné cesty (320–430 bodů geometrie), převýšení 66–85 m; přepočet přes 2 zastávky za 0,4 s (10,1 km). Log API hlásí `OpenRouteServiceRouteGenerator`.
+
 - **2026-11-25 – oprava „Nastala neočekávaná chyba“ a dvojitých požadavků (větev `fix/ai-route-generation`):**
   - Příčina: `MainLayout` vkládal `@Body` do různých obalových prvků podle kroku (mapové kroky 2–4 vs. ostatní stránky). Při přechodu mezi nimi Blazor stránku zrušil a vytvořil znovu. První instance stihla odeslat požadavek (generování, komunitní hledání), který se pak zrušil, a druhá ho odeslala znovu – s ORS klíčem tedy 6 místo 3 volání routingu, s AI souběžné volání modelu. Rušená mapa navíc volala Leaflet na již odstraněném prvku: `Map container not found` → neošetřená výjimka → žlutý pruh chyby.
   - Oprava: obal `@Body` je jediný prvek, mění se jen jeho třída (`app-fill` s `display: contents` na mapových krocích, jinak `app-scroll`); patička je sourozenec za stránkou. `LeafletMap` po načtení JS modulu kontroluje, zda nebyla mezitím zrušena, a `map.js` neinicializuje mapu na odpojeném prvku. Odstraněn odkaz na neexistující `Trasy.Web.styles.css` (projekt nemá scoped CSS, každé načtení končilo 404).
