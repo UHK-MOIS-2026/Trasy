@@ -8,6 +8,9 @@
     private IJSObjectReference? module;
     private DotNetObjectReference<LeafletMap>? self;
     private MapScene? drawn;
+    // The component can be disposed while awaiting the module import (e.g. the user navigates away);
+    // after that its element is gone and Leaflet would throw "Map container not found".
+    private bool disposed;
 
     [Parameter] public string? Class { get; set; }
     [Parameter] public bool Interactive { get; set; } = true;
@@ -23,13 +26,19 @@
     {
         if (firstRender)
         {
-            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/map.js");
+            var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./js/map.js");
+            if (disposed)
+            {
+                await imported.DisposeAsync();
+                return;
+            }
+            module = imported;
             self = DotNetObjectReference.Create(this);
             // Initial view: Hradec Králové; a scene with Fit = true zooms to its routes.
             await module.InvokeVoidAsync("init", element, 50.2092, 15.8328, Zoom, Interactive, self);
         }
         // Redraw only when the page hands over a new scene instance.
-        if (module is not null && Scene is not null && !ReferenceEquals(Scene, drawn))
+        if (!disposed && module is not null && Scene is not null && !ReferenceEquals(Scene, drawn))
         {
             drawn = Scene;
             await module.InvokeVoidAsync("render", element, Scene);
@@ -41,6 +50,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        disposed = true;
         try
         {
             if (module is not null)

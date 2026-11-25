@@ -234,6 +234,12 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- **2026-11-25 – oprava „Nastala neočekávaná chyba“ a dvojitých požadavků (větev `fix/ai-route-generation`):**
+  - Příčina: `MainLayout` vkládal `@Body` do různých obalových prvků podle kroku (mapové kroky 2–4 vs. ostatní stránky). Při přechodu mezi nimi Blazor stránku zrušil a vytvořil znovu. První instance stihla odeslat požadavek (generování, komunitní hledání), který se pak zrušil, a druhá ho odeslala znovu – s ORS klíčem tedy 6 místo 3 volání routingu, s AI souběžné volání modelu. Rušená mapa navíc volala Leaflet na již odstraněném prvku: `Map container not found` → neošetřená výjimka → žlutý pruh chyby.
+  - Oprava: obal `@Body` je jediný prvek, mění se jen jeho třída (`app-fill` s `display: contents` na mapových krocích, jinak `app-scroll`); patička je sourozenec za stránkou. `LeafletMap` po načtení JS modulu kontroluje, zda nebyla mezitím zrušena, a `map.js` neinicializuje mapu na odpojeném prvku. Odstraněn odkaz na neexistující `Trasy.Web.styles.css` (projekt nemá scoped CSS, každé načtení končilo 404).
+  - Ověřeno v Edge (Playwright, mimo repozitář) průchodem ruční zadání → návrhy → zastávky → mapa → zpět → Trasy v okolí: před opravou zrušený + opakovaný `POST /api/planning/generate`, chyba `Map container not found` a viditelný chybový pruh; po opravě jediný požadavek na každé stránce, žádná chyba konzole ani pruh, vzhled mapových i běžných stránek beze změny (screenshoty). Release build frontendu bez chyb a varování.
+  - Trasy nekopírující cesty OSM nejsou chyba kódu: v `.env` chybí `ORS_API_KEY`, API proto používá `SyntheticLoopRouteGenerator` (log „Route generator: SyntheticLoopRouteGenerator“). Reálné trasy vyžadují klíč (sekce 5.3).
+
 - AI má výslovný pokyn vyhledávat české obce v základním tvaru. Při HTTP 429 plánovač zobrazí srozumitelnou výzvu k vyčkání a využije údaj `Retry-After`, pokud je dostupný.
 
 - Docker API při nastaveném `PORT` spouští listener na `0.0.0.0:$PORT` a vypíše cílovou adresu do logu. Interní MCP bez vlastního přepsání používá stejný port.

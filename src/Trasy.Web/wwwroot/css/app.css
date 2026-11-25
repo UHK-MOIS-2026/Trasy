@@ -180,6 +180,8 @@ label:has(> input[type=checkbox]), label:has(> input[type=radio]) { font-weight:
 
 /* Scrolling pages: page content and the footer scroll together in one container. */
 .app-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+/* Map steps: the wrapper takes no box, so .app-main is laid out as a direct flex child of .app. */
+.app-fill { display: contents; }
 .app-scroll > .app-main { flex: 1 0 auto; min-height: auto; }
 /* Percent heights do not resolve inside the growing main, so fill the window below the 64px top bar instead. */
 .app-scroll .hero { height: auto; min-height: calc(100vh - 64px); overflow: visible; }

@@ -3,6 +3,8 @@ const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 export function init(el, lat, lon, zoom, interactive, dotnet) {
+    // The Blazor component may already be gone (navigation during module import); nothing to draw into.
+    if (!el || !el.isConnected) return;
     const map = L.map(el, {
         zoomControl: interactive, dragging: interactive, scrollWheelZoom: interactive,
         doubleClickZoom: interactive, boxZoom: interactive, keyboard: interactive, touchZoom: interactive

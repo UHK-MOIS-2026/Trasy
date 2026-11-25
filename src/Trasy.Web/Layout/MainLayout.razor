@@ -36,21 +36,18 @@
     {
         <div class="account-alert" role="alert">@accountError</div>
     }
-    @if (IsMapStep)
-    {
+    @* @Body must stay at the same place in the render tree: switching wrapper elements per step made Blazor
+       dispose and recreate the page on every map/non-map navigation (duplicate API calls, maps initialised
+       on removed elements). Only the wrapper's class changes; the footer is a sibling after the page. *@
+    <div class="@(IsMapStep ? "app-fill" : "app-scroll")">
         <main class="app-main">
             @Body
         </main>
-    }
-    else
-    {
-        <div class="app-scroll">
-            <main class="app-main">
-                @Body
-            </main>
+        @if (!IsMapStep)
+        {
             <SiteFooter />
-        </div>
-    }
+        }
+    </div>
 </div>
 
 @code {
