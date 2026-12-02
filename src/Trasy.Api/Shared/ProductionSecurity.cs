@@ -29,7 +29,7 @@ public static class ProductionSecurity
                 var retry = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var delay) ? delay.TotalSeconds : 60;
                 context.HttpContext.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retry)).ToString(CultureInfo.InvariantCulture);
                 await Results.Problem(statusCode: StatusCodes.Status429TooManyRequests,
-                    title: "Too many requests", detail: "The application request budget was exhausted. Please try again later.")
+                    title: "Příliš mnoho požadavků.", detail: "Aplikace teď zpracovává příliš mnoho požadavků. Zkuste to prosím za chvíli.")
                     .ExecuteAsync(context.HttpContext);
             };
         });

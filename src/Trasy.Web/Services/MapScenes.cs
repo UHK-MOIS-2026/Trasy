@@ -9,5 +9,5 @@ public static class MapScenes
         new(index, route.Geometry.Coordinates ?? [], Format.RouteColor(index), active);
 
     public static MapPoi Poi(RoutePoiDto poi, bool chosen) =>
-        new(poi.Location.Lat, poi.Location.Lon, $"{poi.Name ?? "Bez názvu"} · {PlanState.CategoryLabel(poi.Category)}", chosen);
+        new(poi.Location.Lat, poi.Location.Lon, $"{poi.Name ?? "Bez názvu"} · {PlanState.CategoryLabel(poi.Category)}", chosen, poi.Id);
 }

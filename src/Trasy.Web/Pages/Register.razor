@@ -35,11 +35,15 @@
             </button>
         </EditForm>
 
-        <p class="auth-switch">Účet už máte? <a href="prihlaseni">Přihlaste se</a>.</p>
+        <p class="auth-switch">Účet už máte? <a href="@ReturnUrls.Link("prihlaseni", ReturnUrl)">Přihlaste se</a>.</p>
     </section>
 </div>
 
 @code {
+    // Set when registration was reached from a page that needs an account (e.g. saving a planned route);
+    // after the automatic login the user returns there instead of the home page and nothing is lost.
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
     private readonly RegisterForm form = new();
     private bool submitting;
     private string? error;
@@ -47,7 +51,7 @@
     protected override async Task OnInitializedAsync()
     {
         if ((await AuthState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true)
-            Nav.NavigateTo("");
+            Nav.NavigateTo(ReturnUrls.Safe(ReturnUrl));
     }
 
     private async Task SubmitAsync()
@@ -57,7 +61,7 @@
         {
             error = null;
             var result = await Auth.RegisterAsync(form.Email.Trim(), form.Password);
-            if (result.Succeeded) Nav.NavigateTo("");
+            if (result.Succeeded) Nav.NavigateTo(ReturnUrls.Safe(ReturnUrl));
             else error = result.Error;
         }
         finally

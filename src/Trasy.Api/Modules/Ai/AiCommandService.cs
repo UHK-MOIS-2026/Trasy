@@ -120,7 +120,7 @@ public sealed class AiCommandService(IHttpClientFactory clients, IOptions<AiOpti
                 if (context.SavedRouteId is { } savedId)
                 {
                     var saved = await routes.GetAsync(savedId, userId, ct);
-                    if (saved.OwnerId != userId) throw new ForbiddenException("Only the owner can save this route context.");
+                    if (saved.OwnerId != userId) throw new ForbiddenException("Tuto trasu může uložit jen její autor.");
                     return new(AiCommandStatus.Completed, "Tato trasa už je uložená. Pro změnu názvu napište příkaz přejmenovat.", action, SavedRouteId: savedId, Route: saved);
                 }
                 if (context.CurrentRoute is null) return Clarify("Nejprve vyberte vygenerovanou trasu k uložení.");
@@ -133,7 +133,7 @@ public sealed class AiCommandService(IHttpClientFactory clients, IOptions<AiOpti
                 if (context.SavedRouteId is not { } routeId) return Clarify("Nejprve trasu uložte nebo otevřete detail uložené trasy.");
                 var current = await routes.GetAsync(routeId, userId, ct);
                 if (action is AiCommandAction.RenameRoute or AiCommandAction.PublishRoute or AiCommandAction.UnpublishRoute or AiCommandAction.DeleteRoute && current.OwnerId != userId)
-                    throw new ForbiddenException("Only the owner can modify this route.");
+                    throw new ForbiddenException("Upravit trasu může jen její autor.");
                 parameters["routeId"] = routeId;
                 if (action == AiCommandAction.RenameRoute)
                 {
@@ -181,10 +181,10 @@ public sealed class AiCommandService(IHttpClientFactory clients, IOptions<AiOpti
         }
         catch (Exception e) when (e is CryptographicException or JsonException or FormatException)
         { ValidationErrors.Throw("confirmationToken", "Potvrzení není platné. Zadejte příkaz znovu."); throw; }
-        if (confirmation.UserId != userId) throw new ForbiddenException("Confirmation belongs to another user.");
+        if (confirmation.UserId != userId) throw new ForbiddenException("Potvrzení patří jinému uživateli.");
         if (confirmation.ExpiresAt <= DateTimeOffset.UtcNow) ValidationErrors.Throw("confirmationToken", "Potvrzení vypršelo. Zadejte příkaz znovu.");
         var route = await routes.GetAsync(confirmation.RouteId, userId, ct);
-        if (route.OwnerId != userId) throw new ForbiddenException("Only the owner can delete this route.");
+        if (route.OwnerId != userId) throw new ForbiddenException("Smazat trasu může jen její autor.");
         using var http = McpHttp(caller);
         await using var transport = Transport(http);
         await using var mcp = await McpClient.CreateAsync(transport, cancellationToken: ct);

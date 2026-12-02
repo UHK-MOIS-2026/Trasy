@@ -42,7 +42,8 @@ public static class IdentityModule
         services.AddAuthorization();
         // ASP.NET Core Identity with its built-in bearer tokens (see README ADR-009).
         services.AddIdentityApiEndpoints<AppUser>()
-            .AddEntityFrameworkStores<AppDbContext>();
+            .AddEntityFrameworkStores<AppDbContext>()
+            .AddErrorDescriber<CzechIdentityErrorDescriber>();
 
         // Browser clients log in with ?useCookies=true (ADR-018). HttpOnly + SameSite=Lax are the Identity defaults.
         services.ConfigureApplicationCookie(o =>
@@ -83,7 +84,7 @@ public static class IdentityModule
         users.MapGet("/me", async (ClaimsPrincipal principal, UserManager<AppUser> userManager) =>
         {
             var user = await userManager.FindByIdAsync(principal.GetUserId().ToString())
-                       ?? throw new NotFoundException("User not found.");
+                       ?? throw new NotFoundException("Uživatel nebyl nalezen.");
             return ToDto(user);
         });
 
@@ -91,10 +92,10 @@ public static class IdentityModule
         {
             var displayName = request.DisplayName?.Trim();
             if (string.IsNullOrEmpty(displayName) || displayName.Length > AppUser.DisplayNameMaxLength)
-                ValidationErrors.Throw("displayName", $"Display name must have 1–{AppUser.DisplayNameMaxLength} characters.");
+                ValidationErrors.Throw("displayName", $"Zobrazované jméno musí mít 1–{AppUser.DisplayNameMaxLength} znaků.");
 
             var user = await userManager.FindByIdAsync(principal.GetUserId().ToString())
-                       ?? throw new NotFoundException("User not found.");
+                       ?? throw new NotFoundException("Uživatel nebyl nalezen.");
             user.DisplayName = displayName;
             await userManager.UpdateAsync(user);
             return ToDto(user);

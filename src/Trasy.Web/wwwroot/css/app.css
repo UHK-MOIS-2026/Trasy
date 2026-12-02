@@ -180,6 +180,8 @@ label:has(> input[type=checkbox]), label:has(> input[type=radio]) { font-weight:
 
 /* Scrolling pages: page content and the footer scroll together in one container. */
 .app-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+/* Map steps: the wrapper takes no box, so .app-main is laid out as a direct flex child of .app. */
+.app-fill { display: contents; }
 .app-scroll > .app-main { flex: 1 0 auto; min-height: auto; }
 /* Percent heights do not resolve inside the growing main, so fill the window below the 64px top bar instead. */
 .app-scroll .hero { height: auto; min-height: calc(100vh - 64px); overflow: visible; }
@@ -479,6 +481,8 @@ label:has(> input[type=checkbox]), label:has(> input[type=radio]) { font-weight:
     overflow-y: auto;
     box-shadow: var(--shadow);
 }
+/* The floating card stacks its children without a gap; separate the AI card from the action buttons. */
+.floating-card > .ai-command-panel { margin-top: 1.5rem; }
 .route-head { display: flex; align-items: center; gap: .7rem; }
 .route-head h2 { font-size: 1.3rem; }
 .stop-order { margin: .6rem 0 .9rem; padding-left: 1.3rem; display: grid; gap: .4rem; }

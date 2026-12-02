@@ -160,7 +160,8 @@ public sealed class AiPlanningTests
     public async Task UnfoundOrAmbiguousPromptStart_RequiresClarificationWithoutRoutes(int results)
     {
         await using var factory = new AiFactory(ToolResponse(args: """{"distanceKm":10,"preferences":[],"startPlace":"Lhota"}"""));
-        factory.Geocoding.Results = Enumerable.Range(0, results).Select(i => new PlaceSearchResult($"Lhota {i}", 50, 15)).ToArray();
+        // Different villages of the same name lie far apart (here ~70 km per step).
+        factory.Geocoding.Results = Enumerable.Range(0, results).Select(i => new PlaceSearchResult($"Lhota {i}", 50, 15 + i)).ToArray();
         var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", new AiPlanRequest("Chci 10 km z Lhoty."));
         var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
         Assert.Equal(AiPlanStatus.NeedsClarification, plan!.Status);
@@ -168,6 +169,39 @@ public sealed class AiPlanningTests
         Assert.Empty(plan.Candidates);
         Assert.Null(plan.ResolvedStartName);
         Assert.Equal(0, factory.Pois.Calls);
+    }
+
+    [Fact]
+    public async Task OmittedPreferences_MeanNoPreferences()
+    {
+        // Real qwen3:8b output for a prompt without interests: the empty "preferences" array is left out.
+        await using var factory = new AiFactory(ToolResponse(args: """{"distanceKm":15,"startPlace":"Hradec Králové, Velké náměstí"}"""));
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan",
+            new AiPlanRequest("Pěší okruh 15 km se začátkem kdekoliv na Velkém náměstí v Hradci Králové."));
+        var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(AiPlanStatus.Ready, plan!.Status);
+        Assert.Equal(15, plan.Parameters!.DistanceKm);
+        Assert.Empty(plan.Parameters.Preferences!);
+    }
+
+    [Fact]
+    public async Task SeveralResultsForTheSamePlace_AreNotAmbiguous()
+    {
+        // Real Nominatim answer for "Velké náměstí, Hradec Králové": three OSM objects of one square, ~70 m apart.
+        await using var factory = new AiFactory(ToolResponse(args: """{"distanceKm":15,"preferences":[],"startPlace":"Velké náměstí, Hradec Králové"}"""));
+        factory.Geocoding.Results =
+        [
+            new("Velké náměstí, Hradec Králové-historické jádro", 50.20932, 15.83281),
+            new("Velké náměstí, Hradec Králové-historické jádro", 50.20917, 15.83333),
+            new("Velké náměstí, Hradec Králové-historické jádro", 50.20908, 15.83233),
+        ];
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan",
+            new AiPlanRequest("Pěší okruh 15 km z Velkého náměstí v Hradci Králové."));
+        var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
+        Assert.Equal(AiPlanStatus.Ready, plan!.Status);
+        Assert.Equal(50.20932, plan.Parameters!.Start.Lat);
+        Assert.Equal(15.83281, plan.Parameters.Start.Lon);
     }
 
     [Fact]

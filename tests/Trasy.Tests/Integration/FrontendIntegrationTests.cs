@@ -33,6 +33,33 @@ public class FrontendBrowserIntegrationTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/api/users/me")).StatusCode);
     }
 
+    [Fact]
+    public async Task UserFacingErrors_AreCzech()
+    {
+        var client = factory.CreateClient();
+
+        // Registration errors come from ASP.NET Core Identity and are shown in the UI as-is.
+        var weak = await client.PostAsJsonAsync("/api/auth/register", new { email = $"weak-{Guid.NewGuid():N}@trasy.test", password = "abc" });
+        var weakProblem = await weak.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(HttpStatusCode.BadRequest, weak.StatusCode);
+        Assert.Equal("Zadání obsahuje chyby.", weakProblem.GetProperty("title").GetString());
+        var messages = weakProblem.GetProperty("errors").EnumerateObject().SelectMany(e => e.Value.EnumerateArray()).Select(m => m.GetString()).ToList();
+        Assert.Contains("Heslo musí mít alespoň 6 znaků.", messages);
+        Assert.Contains("Heslo musí obsahovat alespoň jednu číslici (0–9).", messages);
+
+        var duplicate = await client.PostAsJsonAsync("/api/auth/register", new { email = DemoDataSeeder.DemoUserEmail, password = DemoDataSeeder.DemoPassword });
+        Assert.Contains($"Účet s e-mailem {DemoDataSeeder.DemoUserEmail} už existuje.", await duplicate.Content.ReadAsStringAsync());
+
+        // Framework-generated problems (status-code pages) get Czech titles too.
+        var anonymous = await client.GetAsync("/api/users/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Equal("Nejste přihlášeni.", (await anonymous.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+
+        // Our own validation messages.
+        var invalidSearch = await client.GetAsync("/api/routes/public?lat=999&lon=0");
+        Assert.Contains("Neplatné souřadnice.", await invalidSearch.Content.ReadAsStringAsync());
+    }
+
     [Theory]
     [InlineData(FrontendOrigin, true)]
     [InlineData(ApiFactory.AllowedTestOrigin, true)]

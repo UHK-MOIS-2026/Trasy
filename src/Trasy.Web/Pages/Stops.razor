@@ -23,7 +23,9 @@
             <p class="muted small">Vyberte nejvýše @MaxStops zastávek a potvrďte přepočet. Zachováme přibližný tvar okruhu a pořadí míst podél původní trasy; délka a čas se mohou změnit. Trasa vede po dostupné pěší cestě nejvýše 100 m od bodu zastávky.</p>
             @if (State.HasPendingStops)
             {
-                <p role="status">Výběr zastávek se změnil. Mapa a údaje zatím ukazují poslední potvrzenou trasu; před pokračováním ji přepočítejte.</p>
+                <p role="status">@(State.ChosenStops.Count == 0
+                    ? "Nemáte vybranou žádnou zastávku. Pokračovat můžete s původním okruhem."
+                    : "Výběr zastávek se změnil. Mapa a údaje zatím ukazují poslední potvrzenou trasu; před pokračováním ji přepočítejte.")</p>
             }
             @if (message is not null) { <p role="status">@message</p> }
             @if (error is not null) { <p class="alert" role="alert">@error</p> }
@@ -36,7 +38,8 @@
                         var chosen = State.ChosenStops.Contains(poi.Id);
                         <li class="@(chosen ? "chosen" : null)" @key="poi.Id">
                             <label>
-                                <input type="checkbox" checked="@chosen" disabled="@(!chosen && State.ChosenStops.Count >= MaxStops)" @onchange="() => Toggle(poi.Id)" />
+                                <input type="checkbox" checked="@chosen" disabled="@(!chosen && State.ChosenStops.Count >= MaxStops)" @onchange="() => Toggle(poi.Id)"
+                                       @ref="checkboxes[poi.Id]" />
                                 <span class="stop-name">@(poi.Name ?? "Bez názvu")</span>
                                 <span class="chip">@PlanState.CategoryLabel(poi.Category)</span>
                                 <span class="muted small">@poi.DistanceFromRouteMeters.ToString("0") m od původní trasy</span>
@@ -50,7 +53,7 @@
                 {
                     <button type="button" class="btn btn-primary" disabled="@busy" @onclick="RecalculateAsync">@(busy ? "Přepočítávám…" : State.ChosenStops.Count == 0 ? "Obnovit původní okruh" : "Přepočítat trasu přes zastávky")</button>
                 }
-                <button type="button" class="btn btn-outline" disabled="@(busy || State.HasPendingStops)" @onclick='() => Nav.NavigateTo("mapa")'>Zobrazit trasu na mapě →</button>
+                <button type="button" class="btn btn-outline" disabled="@(busy || !CanShowOnMap)" @onclick="ShowOnMap">Zobrazit trasu na mapě →</button>
                 @if (busy) { <button type="button" class="btn btn-outline" @onclick="Cancel">Zrušit přepočet</button> }
                 else if (State.HasPendingStops || State.HasRecalculatedRoute)
                 {
@@ -58,7 +61,7 @@
                 }
             </div>
         </aside>
-        <section class="map-pane"><LeafletMap Class="map-fill" Scene="scene" /></section>
+        <section class="map-pane"><LeafletMap Class="map-fill" Scene="scene" OnPoiClick="ToggleFromMap" /></section>
     </div>
 }
 
@@ -82,6 +85,47 @@
         if (!State.ChosenStops.Remove(id) && State.ChosenStops.Count < MaxStops) State.ChosenStops.Add(id);
         message = error = null;
         BuildScene(false);
+    }
+
+    private readonly Dictionary<Guid, ElementReference> checkboxes = [];
+    private Guid? focusAfterRender;
+
+    // Same rules as the checkboxes; the list disables extra checkboxes, the map has to explain the limit.
+    private void ToggleFromMap(Guid id)
+    {
+        if (busy || !Pois.Any(p => p.Id == id)) return;
+        if (!State.ChosenStops.Contains(id) && State.ChosenStops.Count >= MaxStops)
+        {
+            error = null;
+            message = $"Lze vybrat nejvýše {MaxStops} zastávek. Nejdřív některou odeberte.";
+            return;
+        }
+        Toggle(id);
+        // The matching item may be far down the list; focusing its checkbox scrolls it into view.
+        focusAfterRender = id;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusAfterRender is not { } id) return;
+        focusAfterRender = null;
+        if (!disposed && checkboxes.TryGetValue(id, out var checkbox))
+        {
+            try { await checkbox.FocusAsync(preventScroll: false); }
+            catch (InvalidOperationException) { } // element no longer rendered
+        }
+    }
+
+    // With no stops ticked the user wants the loop as it is; only an unconfirmed non-empty selection blocks the map
+    // (it would otherwise show and save a route that does not pass through the chosen stops).
+    private bool CanShowOnMap => !State.HasPendingStops || State.ChosenStops.Count == 0;
+
+    private void ShowOnMap()
+    {
+        if (busy || !CanShowOnMap) return;
+        // Everything was unticked after a recalculation: continue with the original loop.
+        if (State.HasPendingStops) State.RestoreOriginalRoute();
+        Nav.NavigateTo("mapa");
     }
 
     private void Restore()

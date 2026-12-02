@@ -34,16 +34,16 @@ public sealed class RoutePlanningService(IRouteGenerator generator, IPoiProvider
     {
         var errors = new ValidationErrors();
         if (request.ActivityType != ActivityType.Hiking)
-            errors.Add("activityType", "Only Hiking is supported.");
+            errors.Add("activityType", "Podporovaná je pouze pěší turistika.");
         if (request.Start is null || !Geo.IsValidLatLon(request.Start.Lat, request.Start.Lon))
-            errors.Add("start", "Valid start coordinates are required.");
+            errors.Add("start", "Zadejte platný start trasy.");
         if (request.DistanceKm is < MinDistanceKm or > MaxDistanceKm)
-            errors.Add("distanceKm", $"Must be between {MinDistanceKm} and {MaxDistanceKm} km.");
+            errors.Add("distanceKm", $"Délka okruhu musí být od {MinDistanceKm} do {MaxDistanceKm} km.");
         if (request.Alternatives is < 1 or > MaxAlternatives)
-            errors.Add("alternatives", $"Must be between 1 and {MaxAlternatives}.");
+            errors.Add("alternatives", $"Počet návrhů musí být od 1 do {MaxAlternatives}.");
         var preferences = (request.Preferences ?? []).Select(p => p.Trim().ToLowerInvariant()).Distinct().ToList();
         foreach (var unknown in preferences.Where(p => !PoiCategory.All.Contains(p)))
-            errors.Add("preferences", $"Unknown preference '{unknown}'. Allowed: {string.Join(", ", PoiCategory.All)}.");
+            errors.Add("preferences", $"Neznámá preference '{unknown}'. Povolené: {string.Join(", ", PoiCategory.All)}.");
         errors.ThrowIfAny();
 
         var targetMeters = request.DistanceKm * 1000;
@@ -56,7 +56,7 @@ public sealed class RoutePlanningService(IRouteGenerator generator, IPoiProvider
         foreach (var route in generated)
         {
             if (!double.IsFinite(route.DistanceMeters) || route.DistanceMeters <= 0)
-                throw new ExternalServiceException("Routing provider returned an invalid route distance.");
+                throw new ExternalServiceException("Služba plánování tras vrátila neplatnou délku trasy.");
             var pois = await poiProvider.FindNearRouteAsync(route.Geometry, RouteService.PoiSearchRadiusMeters, ct);
             var score = RouteRanker.CalculateScore(targetMeters, route.DistanceMeters, pois.Select(p => p.Poi.Category), preferences);
             scored.Add((route, pois, score));

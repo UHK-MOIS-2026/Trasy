@@ -39,13 +39,13 @@ public sealed class NominatimGeocodingProvider(IHttpClientFactory clients, IOpti
     {
         query = query?.Trim();
         if (query is null || query.Length is < 3 or > 200 || query.Any(char.IsControl))
-            ValidationErrors.Throw("q", "Enter a place or address between 3 and 200 characters.");
+            ValidationErrors.Throw("q", "Zadejte místo nebo adresu o délce 3 až 200 znaků.");
         var key = query!.ToUpperInvariant();
         if (cache.TryGetValue<IReadOnlyList<PlaceSearchResult>>(key, out var cached)) return cached!;
 
         // Reject excess concurrent searches instead of building an unbounded provider queue.
         if (!await gate.WaitAsync(0, ct))
-            throw new ExternalServiceException("Place search is busy. Please try again shortly.", isTransient: true);
+            throw new ExternalServiceException("Vyhledávání míst je právě vytížené. Zkuste to za okamžik.", isTransient: true);
         try
         {
             if (cache.TryGetValue<IReadOnlyList<PlaceSearchResult>>(key, out cached)) return cached!;
@@ -64,7 +64,7 @@ public sealed class NominatimGeocodingProvider(IHttpClientFactory clients, IOpti
             lastRequest = Stopwatch.GetTimestamp();
             using var response = await clients.CreateClient(ClientName).SendAsync(request, timeout.Token);
             if (!response.IsSuccessStatusCode)
-                throw new ExternalServiceException("Place search provider is unavailable. Please try again later.",
+                throw new ExternalServiceException("Služba vyhledávání míst není dostupná. Zkuste to později.",
                     isTransient: response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout
                         || (int)response.StatusCode >= 500);
 
@@ -87,17 +87,17 @@ public sealed class NominatimGeocodingProvider(IHttpClientFactory clients, IOpti
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new ExternalServiceException("Place search timed out. Please try again later.", isTransient: true);
+            throw new ExternalServiceException("Vyhledávání místa trvalo příliš dlouho. Zkuste to později.", isTransient: true);
         }
         catch (HttpRequestException)
         {
-            throw new ExternalServiceException("Place search provider is unreachable. Please try again later.", isTransient: true);
+            throw new ExternalServiceException("Služba vyhledávání míst není dosažitelná. Zkuste to později.", isTransient: true);
         }
         catch (JsonException) { throw InvalidResponse(); }
         finally { gate.Release(); }
     }
 
-    private static ExternalServiceException InvalidResponse() => new("Place search provider returned an invalid response.");
+    private static ExternalServiceException InvalidResponse() => new("Služba vyhledávání míst vrátila neplatnou odpověď.");
     private sealed record NominatimResult(
         [property: JsonPropertyName("display_name")] string? DisplayName, string? Lat, string? Lon);
 

@@ -166,8 +166,9 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
             var places = await geocoding.SearchAsync(parsed.StartPlace.Trim(), ct);
             if (places.Count == 0)
                 return Clarify("Startovací místo se nepodařilo najít. Upřesni obec nebo adresu, případně vyber start na mapě.");
-            if (places.Count > 1)
+            if (places.Count > 1 && !AreSamePlace(places))
                 return Clarify("Startovací místo odpovídá více výsledkům. Doplň obec, okres nebo přesnou adresu, případně vyber start na mapě.");
+            // Nominatim ranks by relevance; for one place with several OSM objects the first is the best start.
             var place = places[0];
             if (place is null || !Geo.IsValidLatLon(place.Lat, place.Lon) || string.IsNullOrWhiteSpace(place.Name))
                 throw new ExternalServiceException("Vyhledávání startu vrátilo neplatný výsledek.");
@@ -203,6 +204,9 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
             (request.Start is not null && keys.Contains("startPlace")))
             throw InvalidModelResponse();
         var parsed = arguments.Deserialize<ModelArguments>(AiJson.Options);
+        // Local models (qwen3:8b) tend to omit an empty array instead of sending "preferences": [].
+        // A missing key can only mean "no preferences"; an explicit null is still rejected as malformed.
+        if (parsed is not null && !keys.Contains("preferences")) parsed = parsed with { Preferences = [] };
         if (parsed is null || (parsed.ActivityType is not null && parsed.ActivityType != "Hiking") ||
             parsed.DistanceKm is null || !double.IsFinite(parsed.DistanceKm.Value) || parsed.DistanceKm is < 1 or > 200 ||
             (facts.DistanceKm is not null && Math.Abs(parsed.DistanceKm.Value - facts.DistanceKm.Value) > 0.001) ||
@@ -237,6 +241,22 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
                 km = match.Groups[2].Value.StartsWith("m", StringComparison.OrdinalIgnoreCase) ? length / 1000 : length;
         }
         return new(km);
+    }
+
+    /// <summary>
+    /// OSM often stores one place as several objects (a square as an area, a pedestrian way and a node), so
+    /// geocoding returns several results a few dozen metres apart. Results this close are one start, not a
+    /// choice; same-named places in different towns are kilometres apart and still require clarification.
+    /// </summary>
+    public const double SamePlaceRadiusMeters = 1000;
+
+    private static bool AreSamePlace(IReadOnlyList<PlaceSearchResult> places)
+    {
+        var first = places[0];
+        if (first is null || !Geo.IsValidLatLon(first.Lat, first.Lon)) return false;
+        var origin = new NetTopologySuite.Geometries.Coordinate(first.Lon, first.Lat);
+        return places.All(p => p is not null && Geo.IsValidLatLon(p.Lat, p.Lon) &&
+            Geo.HaversineMeters(origin, new NetTopologySuite.Geometries.Coordinate(p.Lon, p.Lat)) <= SamePlaceRadiusMeters);
     }
 
     private static AiPlanResponse Clarify(string message) => new(AiPlanStatus.NeedsClarification, message, null, []);
