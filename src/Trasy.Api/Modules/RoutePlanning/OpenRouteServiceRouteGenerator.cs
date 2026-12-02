@@ -36,13 +36,58 @@ public sealed class OpenRouteServiceRouteGenerator(
     private const int UnroutablePointErrorCode = 2010;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    // round_trip lengths are approximate and usually overshoot (+50 % seen in hilly terrain), so with two or more
+    // alternatives the last one deliberately aims below the target: users get one shorter option when ORS allows it.
+    public const double ShorterAimFactor = 0.9;
+    public const double ShorterMinFactor = 0.75;
+    // Shapes (seeds) asked for per round. Start with one request – often enough on flat terrain, so a planning costs
+    // the same 3 ORS requests as before – and widen only when ORS misses (free tier: 40 requests per minute).
+    public static readonly int[] ShorterRoundSizes = [1, 2, 2];
+    private const double MinRequestedMeters = 500;
+    // Seeds for the shorter option start here so they never repeat the other alternatives' loops (seeds 0..4).
+    private const int ShorterSeedBase = 100;
+
     public async Task<IReadOnlyList<GeneratedRoute>> GenerateLoopsAsync(RouteGenerationRequest request, CancellationToken ct)
     {
-        var tasks = Enumerable.Range(0, request.Alternatives).Select(seed => GenerateLoopAsync(request, seed, ct));
+        var target = request.TargetDistanceMeters;
+        var tasks = Enumerable.Range(0, request.Alternatives).Select(seed =>
+            request.Alternatives >= 2 && seed == request.Alternatives - 1
+                ? GenerateShorterLoopAsync(request, seed, ct)
+                : GenerateLoopAsync(request, seed, target, ct));
         return await Task.WhenAll(tasks);
     }
 
-    private async Task<GeneratedRoute> GenerateLoopAsync(RouteGenerationRequest request, int seed, CancellationToken ct)
+    /// <summary>
+    /// Looks for a loop between <see cref="ShorterMinFactor"/> and 100 % of the target. ORS round trips change shape
+    /// with the requested length, so later rounds ask for several shapes (seeds) at once and correct the requested
+    /// length by the median overshoot seen so far. If nothing lands in range, the loop closest to the target is
+    /// returned, i.e. a regular option – never a much shorter trip than the user asked for.
+    /// </summary>
+    private async Task<GeneratedRoute> GenerateShorterLoopAsync(RouteGenerationRequest request, int seed, CancellationToken ct)
+    {
+        var target = request.TargetDistanceMeters;
+        var aim = target * ShorterAimFactor;
+        var requested = aim;
+        var tried = new List<(GeneratedRoute Route, double Ratio)>();
+        var nextSeed = ShorterSeedBase + seed;
+        foreach (var size in ShorterRoundSizes)
+        {
+            var length = requested;
+            var seeds = new List<int>(size);
+            for (var i = 0; i < size; i++, nextSeed += 10) seeds.Add(nextSeed);
+            var routes = await Task.WhenAll(seeds.Select(s => GenerateLoopAsync(request, s, length, ct)));
+            tried.AddRange(routes.Select(r => (r, r.DistanceMeters / length)));
+            var inRange = tried.Select(t => t.Route)
+                .Where(r => r.DistanceMeters >= target * ShorterMinFactor && r.DistanceMeters < target).ToList();
+            if (inRange.Count > 0) return inRange.MinBy(r => Math.Abs(r.DistanceMeters - aim))!;
+
+            var ratios = tried.Select(t => t.Ratio).Order().ToList();
+            requested = Math.Max(MinRequestedMeters, aim / ratios[ratios.Count / 2]);
+        }
+        return tried.Select(t => t.Route).MinBy(r => Math.Abs(r.DistanceMeters - target))!;
+    }
+
+    private async Task<GeneratedRoute> GenerateLoopAsync(RouteGenerationRequest request, int seed, double lengthMeters, CancellationToken ct)
     {
         var body = new
         {
@@ -51,7 +96,7 @@ public sealed class OpenRouteServiceRouteGenerator(
             instructions = false,
             options = new
             {
-                round_trip = new { length = Math.Round(request.TargetDistanceMeters), points = options.Value.Points, seed },
+                round_trip = new { length = Math.Round(lengthMeters), points = options.Value.Points, seed },
             },
         };
 
