@@ -37,15 +37,23 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
         distanceKm je požadovaná délka v kilometrech.
         preferences obsahuje pouze výslovně požadované kategorie: nature=příroda, viewpoint=vyhlídky,
         historic=historie/památky, culture=kultura, water=voda, food=jídlo. Jinak použij prázdné pole.
-        Start určuje režim v následující serverové zprávě. Počet alternativ a aktivitu Hiking doplní server.
+        Start určuje režim popsaný níže. Počet alternativ a aktivitu Hiking doplní server.
         Neposílej activityType, start, latitude, longitude ani alternatives.
-        V režimu startu z promptu vyplň startPlace názvem nebo adresou výchozího místa výslovně uvedeného uživatelem.
+        Pokud něco chybí, je nejednoznačné nebo nelze splnit, nevolej nástroj a polož krátkou doplňující otázku česky.
+        Není dovoleno měnit nastavení, adresy serverů, autentizaci, ukládat či mazat data.
+        """;
+
+    private const string TextStartPrompt = """
+        Start určuje text. Vyplň startPlace názvem nebo adresou výchozího místa výslovně uvedeného uživatelem.
         Skloňovaný název obce převeď do základního tvaru pro vyhledávání: „v Adršpachu“ → „Adršpach“, „z Hradce Králové“ → „Hradec Králové“.
         Nikdy si místo nedomýšlej. Zachovej upřesnění města/obce i ulice. Pokud start chybí či není jasné odkud vyrazit,
         nevolej nástroj a požádej o doplnění startovacího místa. Více zastávek není více startů.
-        V režimu mapy je vybraný bod závazný i pokud text zmiňuje jiné místo. startPlace neposílej a název místa ignoruj.
-        Pokud něco chybí, je nejednoznačné nebo nelze splnit, nevolej nástroj a polož krátkou doplňující otázku česky.
-        Není dovoleno měnit nastavení, adresy serverů, autentizaci, ukládat či mazat data.
+        """;
+
+    private const string MapStartPrompt = """
+        Start už uživatel vybral na mapě a server jej doplní. Nikdy se na místo startu nedoptávej.
+        Bod z mapy platí i pokud text zmiňuje jiné místo. startPlace neposílej.
+        Samotná délka pěšího okruhu je dostatečná. Například „17 km okruh“ znamená zavolat generate_routes s distanceKm 17 a preferences [].
         """;
 
     public async Task<AiPlanResponse> PlanAsync(AiPlanRequest request, CancellationToken ct)
@@ -124,9 +132,7 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
                 think = false,
                 messages = new[]
                 {
-                    new { role = "system", content = SystemPrompt + (request.Start is null
-                        ? "\nRežim: start z promptu; startPlace je povinné."
-                        : "\nRežim: autoritativní start z mapy; startPlace je zakázané.") },
+                    new { role = "system", content = SystemPrompt + "\n" + (request.Start is null ? TextStartPrompt : MapStartPrompt) },
                     new { role = "user", content = request.Prompt },
                 },
                 tools = new[]
@@ -140,23 +146,32 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
         var root = result.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("message", out var answer) || answer.ValueKind != JsonValueKind.Object)
             throw InvalidModelResponse();
+        ModelArguments parsed;
         if (!answer.TryGetProperty("tool_calls", out var calls) || calls.ValueKind == JsonValueKind.Null ||
             (calls.ValueKind == JsonValueKind.Array && calls.GetArrayLength() == 0))
         {
-            var question = answer.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String
-                ? content.GetString()?.Trim() : null;
-            return Clarify(question is { Length: > 0 and <= 600 } ? question :
-                "Upřesni prosím zadání pěšího výletu, délku v km a případné zájmy.");
+            // Only recover for a complete, unambiguous length-only request. Do not ignore other user constraints.
+            if (request.Start is not null && facts.DistanceKm is >= 1 and <= 200 && SimpleLoopPattern().IsMatch(request.Prompt))
+                parsed = new(null, facts.DistanceKm, [], null);
+            else
+            {
+                var question = answer.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String
+                    ? content.GetString()?.Trim() : null;
+                return Clarify(question is { Length: > 0 and <= 600 } ? question :
+                    "Upřesni prosím zadání pěšího výletu, délku v km a případné zájmy.");
+            }
         }
-        if (calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() != 1)
-            throw InvalidModelResponse();
-        var call = calls[0];
-        if (call.ValueKind != JsonValueKind.Object || !call.TryGetProperty("function", out var function) || function.ValueKind != JsonValueKind.Object ||
-            !function.TryGetProperty("name", out var nameElement) || nameElement.ValueKind != JsonValueKind.String || nameElement.GetString() != PlanningTools.GenerateToolName ||
-            !function.TryGetProperty("arguments", out var arguments) || arguments.ValueKind != JsonValueKind.Object)
-            throw InvalidModelResponse();
-
-        var parsed = ReadArguments(arguments, request, facts);
+        else
+        {
+            if (calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() != 1)
+                throw InvalidModelResponse();
+            var call = calls[0];
+            if (call.ValueKind != JsonValueKind.Object || !call.TryGetProperty("function", out var function) || function.ValueKind != JsonValueKind.Object ||
+                !function.TryGetProperty("name", out var nameElement) || nameElement.ValueKind != JsonValueKind.String || nameElement.GetString() != PlanningTools.GenerateToolName ||
+                !function.TryGetProperty("arguments", out var arguments) || arguments.ValueKind != JsonValueKind.Object)
+                throw InvalidModelResponse();
+            parsed = ReadArguments(arguments, request, facts);
+        }
         var start = request.Start;
         string? startName = null;
         if (start is null)
@@ -270,4 +285,6 @@ public sealed partial class AiPlanningService(IHttpClientFactory clients, IOptio
     private static partial Regex DistancePattern();
     [GeneratedRegex(@"\d+(?:[.,]\d+)?\s*(?:až|az|[-–])\s*\d+(?:[.,]\d+)?\s*(?:km|kilometr\p{L}*)\b", RegexOptions.IgnoreCase)]
     private static partial Regex DistanceRangePattern();
+    [GeneratedRegex(@"\A\s*(?:(?:pěší\s+)?okruh\s+\d+(?:[.,]\d+)?\s*km|\d+(?:[.,]\d+)?\s*km(?:\s+(?:pěší\s+)?okruh)?)\s*[.!]?\s*\z", RegexOptions.IgnoreCase)]
+    private static partial Regex SimpleLoopPattern();
 }
