@@ -41,7 +41,7 @@
                                 <input type="checkbox" checked="@chosen" disabled="@(!chosen && State.ChosenStops.Count >= MaxStops)" @onchange="() => Toggle(poi.Id)"
                                        @ref="checkboxes[poi.Id]" />
                                 <span class="stop-name">@(poi.Name ?? "Bez názvu")</span>
-                                <span class="chip @(poi.Category is { } category && State.PlannedPreferences.Contains(category) ? "chip-pref" : null)">@PlanState.CategoryLabel(poi.Category)</span>
+                                <CategoryChip Category="@poi.Category" Color="@State.PreferredColor(poi.Category)" />
                                 <span class="muted small">@poi.DistanceFromRouteMeters.ToString("0") m od původní trasy</span>
                             </label>
                         </li>
@@ -196,7 +196,7 @@
     {
         if (State.Selected is not { } route) return;
         scene = new(State.PlannedStart.Point, [MapScenes.Route(route, State.SelectedIndex, true)],
-            Pois.Select(p => MapScenes.Poi(p, State.ChosenStops.Contains(p.Id))).ToList(), fit);
+            Pois.Select(p => MapScenes.Poi(p, State.ChosenStops.Contains(p.Id), State.PreferredColor(p.Category))).ToList(), fit);
     }
     private void Cancel() => request?.Cancel();
     public void Dispose() { disposed = true; request?.Cancel(); }

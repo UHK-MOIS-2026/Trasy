@@ -39,7 +39,7 @@
                     <li class="muted">⚑ Start: @State.PlannedStart.Name</li>
                     @foreach (var stop in stops)
                     {
-                        <li>@(stop.Name ?? "Bez názvu") <span class="chip">@PlanState.CategoryLabel(stop.Category)</span></li>
+                        <li>@(stop.Name ?? "Bez názvu") <CategoryChip Category="@stop.Category" Color="@State.PreferredColor(stop.Category)" /></li>
                     }
                     <li class="muted">⚑ Cíl: zpět na startu</li>
                 </ol>
@@ -97,7 +97,7 @@
     {
         if (State.Selected is not { } route) return;
         stops = State.AppliedStopIds.Select(id => (route.Pois ?? []).FirstOrDefault(p => p.Id == id)).OfType<RoutePoiDto>().ToList();
-        scene = new(State.PlannedStart.Point, [MapScenes.Route(route, State.SelectedIndex, true)], stops.Select(p => MapScenes.Poi(p, true)).ToList());
+        scene = new(State.PlannedStart.Point, [MapScenes.Route(route, State.SelectedIndex, true)], stops.Select(p => MapScenes.Poi(p, true, State.PreferredColor(p.Category))).ToList());
         routeName = response.Route?.Name ?? Format.RouteTitle(route, State.PlannedPreferences);
         showSaveForm = false;
     }
@@ -126,7 +126,7 @@
         scene = new MapScene(
             State.PlannedStart.Point,
             [MapScenes.Route(route, State.SelectedIndex, active: true)],
-            stops.Select(p => MapScenes.Poi(p, chosen: true)).ToList());
+            stops.Select(p => MapScenes.Poi(p, chosen: true, State.PreferredColor(p.Category))).ToList());
 
         routeName = Format.RouteTitle(route, State.PlannedPreferences);
         if (SaveAfterLogin && State.SavedRouteId is null)

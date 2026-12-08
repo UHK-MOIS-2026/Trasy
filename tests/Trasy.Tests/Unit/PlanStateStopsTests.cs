@@ -104,6 +104,19 @@ public class PlanStateStopsTests
         Assert.False(state.TryMarkSaved(Guid.NewGuid(), revision, 0, original));
     }
 
+    [Fact]
+    public void PreferredColor_MarksOnlyCategoriesThePlanWasMadeFor()
+    {
+        var state = State(); // planned with the form defaults: nature, water
+        state.TogglePreference("historic"); // editing the form must not recolour the shown proposals
+        Assert.Equal(PlanState.CategoryColor("water"), state.PreferredColor("water"));
+        Assert.Equal(PlanState.CategoryColor("nature"), state.PreferredColor("nature"));
+        Assert.Null(state.PreferredColor("historic"));
+        Assert.Null(state.PreferredColor("food"));
+        Assert.Null(state.PreferredColor(null));
+        Assert.Equal(PlanState.Categories.Length, PlanState.Categories.Select(c => c.Color.ToLowerInvariant()).Distinct().Count());
+    }
+
     private static PlanState State()
     {
         var state = new PlanState { UseAi = false };

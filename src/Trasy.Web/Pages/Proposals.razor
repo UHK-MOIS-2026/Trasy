@@ -24,7 +24,7 @@
                     <span class="chip">@Format.Activity(parameters.ActivityType) · cíl @Format.Km(parameters.DistanceKm * 1000)</span>
                     @foreach (var key in parameters.Preferences ?? [])
                     {
-                        <span class="chip">@PlanState.CategoryLabel(key)</span>
+                        <CategoryChip Category="@key" Color="@PlanState.CategoryColor(key)" />
                     }
                 }
             </div>
@@ -109,7 +109,12 @@
                     </ul>
                     @if (State.PlannedPreferences.Count > 0)
                     {
-                        <p class="why"><strong>Vaše zájmy:</strong> @Format.PreferenceSummary(route, State.PlannedPreferences)</p>
+                        <p class="why interest-row"><strong>Vaše zájmy:</strong>
+                            @foreach (var (category, text) in Format.PreferenceCounts(route, State.PlannedPreferences))
+                            {
+                                <CategoryChip Category="@category.Key" Color="@category.Color" Text="@text" />
+                            }
+                        </p>
                     }
                     <p class="why"><strong>Po cestě:</strong> @Format.PoiPreview(route)</p>
                     <footer>
@@ -142,6 +147,10 @@
                 @for (var i = 0; i < list.Count; i++)
                 {
                     <div><TrailMark Color="@Format.RouteColor(i)" /> @Format.Letter(i) · @Format.Km(list[i].DistanceMeters)</div>
+                }
+                @foreach (var category in PlanState.Categories.Where(c => State.PlannedPreferences.Contains(c.Key)))
+                {
+                    <div><span class="legend-dot" style="--cat: @category.Color" aria-hidden="true"></span> @category.Label</div>
                 }
             </div>
         }
@@ -311,7 +320,7 @@
     {
         if (State.Candidates is not { } candidates) return;
         var routes = candidates.Select((c, i) => MapScenes.Route(i == State.SelectedIndex ? State.Selected! : c, i, i == State.SelectedIndex)).ToList();
-        var pois = (State.Selected?.Pois ?? []).Select(p => MapScenes.Poi(p, chosen: false)).ToList();
+        var pois = (State.Selected?.Pois ?? []).Select(p => MapScenes.Poi(p, chosen: false, State.PreferredColor(p.Category))).ToList();
         scene = new MapScene(State.PlannedStart.Point, routes, pois);
     }
 

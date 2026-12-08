@@ -1,0 +1,13 @@
+@* POI category label. A category the user chose in the trip form is tinted with its own colour,
+   the same colour as its dots on the map (PlanState.Categories). *@
+<span class="chip @(Color is null ? null : "chip-cat")" style="@(Color is null ? null : $"--cat: {Color}")">@(Text ?? PlanState.CategoryLabel(Category))</span>
+
+@code {
+    [Parameter] public string? Category { get; set; }
+
+    /// <summary>Category colour, or null for a plain chip (categories the user did not choose).</summary>
+    [Parameter] public string? Color { get; set; }
+
+    /// <summary>Text instead of the category label, e.g. "Voda 4".</summary>
+    [Parameter] public string? Text { get; set; }
+}

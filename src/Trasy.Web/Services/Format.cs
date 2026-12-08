@@ -43,22 +43,23 @@ public static class Format
     }
 
     /// <summary>
-    /// "Historie 4 · Kultura 0" – how many places of each chosen category the route offers.
+    /// ("Historie", "Historie 4"), ("Kultura", "Kultura 0") – how many places of each chosen category the route offers.
     /// The API lists preferred categories first, so counts are exact unless every listed place is preferred
     /// and more exist beyond the response limit; then they are shown as lower bounds ("50+").
     /// </summary>
-    public static string PreferenceSummary(RouteCandidateDto route, IReadOnlyCollection<string> preferences)
+    public static IReadOnlyList<(PoiCategory Category, string Text)> PreferenceCounts(RouteCandidateDto route, IReadOnlyCollection<string> preferences)
     {
         var pois = route.Pois ?? [];
         var preferredTotal = pois.Count(p => p.Category is { } c && preferences.Contains(c));
         var truncated = preferredTotal == pois.Count && route.PoiCount > pois.Count;
-        return string.Join(" · ", PlanState.Categories
+        return PlanState.Categories
             .Where(c => preferences.Contains(c.Key))
             .Select(c =>
             {
                 var count = pois.Count(p => p.Category == c.Key);
-                return $"{c.Label} {count}{(truncated && count > 0 ? "+" : "")}";
-            }));
+                return (c, $"{c.Label} {count}{(truncated && count > 0 ? "+" : "")}");
+            })
+            .ToList();
     }
 
     public static string PoiPreview(RouteCandidateDto route)

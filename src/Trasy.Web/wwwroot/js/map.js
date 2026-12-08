@@ -34,14 +34,19 @@ export function render(el, scene, poisClickable = false) {
         latlngs.forEach(p => bounds.extend(p));
     }
 
-    for (const p of scene.pois) {
+    // Plain dots first so POIs of the user's chosen categories (coloured) are drawn on top of them.
+    const pois = [...scene.pois].sort((a, b) => !!a.color - !!b.color);
+    for (const p of pois) {
         const clickable = poisClickable && p.id;
         const tooltip = document.createElement('span');
         tooltip.textContent = clickable ? `${p.label} · kliknutím ${p.chosen ? 'odeberete' : 'vyberete'}` : p.label;
-        // Clickable dots are slightly larger so they are easier to hit.
+        // Clickable dots are slightly larger so they are easier to hit; chosen-category dots one step larger still.
+        const radius = (p.chosen ? (clickable ? 8 : 7) : (clickable ? 6 : 5)) + (p.color ? 2 : 0);
+        const style = p.color
+            ? { color: p.chosen ? '#17231c' : '#fff', weight: p.chosen ? 3 : 2, fillColor: p.color }
+            : { color: '#1f5c3f', weight: 2, fillColor: p.chosen ? '#1f5c3f' : '#fff' };
         const marker = L.circleMarker([p.lat, p.lon], {
-            radius: p.chosen ? (clickable ? 8 : 7) : (clickable ? 6 : 5), color: '#1f5c3f', weight: 2,
-            fillColor: p.chosen ? '#1f5c3f' : '#fff', fillOpacity: 1, bubblingMouseEvents: false
+            radius, ...style, fillOpacity: 1, bubblingMouseEvents: false
         }).bindTooltip(tooltip);
         if (clickable) marker.on('click', () => dotnet.invokeMethodAsync('PoiClicked', p.id));
         marker.addTo(layer);

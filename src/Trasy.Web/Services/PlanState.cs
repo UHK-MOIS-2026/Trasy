@@ -3,7 +3,9 @@ using Trasy.Web.Models;
 namespace Trasy.Web.Services;
 
 public record StartPlace(string Name, GeoPoint Point);
-public record PoiCategory(string Key, string Label);
+/// <param name="Color">Marks the category when the user chose it: map dots and label chips.
+/// Distinct from the UI green and from the trail colours of route lines (red, blue, yellow, green).</param>
+public record PoiCategory(string Key, string Label, string Color);
 
 /// <summary>
 /// State of the trip wizard shared by its pages: Zadání → Návrhy tras → Co chci vidět → Trasa na mapě.
@@ -13,8 +15,8 @@ public class PlanState
     // Keys are the POI categories accepted as GenerateRoutesRequest.preferences (README 6.5).
     public static readonly PoiCategory[] Categories =
     [
-        new("nature", "Příroda"), new("water", "Voda"), new("viewpoint", "Vyhlídky"),
-        new("historic", "Historie"), new("culture", "Kultura"), new("food", "Občerstvení"),
+        new("nature", "Příroda", "#66a832"), new("water", "Voda", "#1e9bd7"), new("viewpoint", "Vyhlídky", "#8e44ad"),
+        new("historic", "Historie", "#a0522d"), new("culture", "Kultura", "#d63384"), new("food", "Občerstvení", "#f57c00"),
     ];
 
     public string Description { get; set; } = "";
@@ -70,6 +72,11 @@ public class PlanState
     }
 
     public static string CategoryLabel(string? key) => Categories.FirstOrDefault(c => c.Key == key)?.Label ?? "Místo";
+    public static string? CategoryColor(string? key) => Categories.FirstOrDefault(c => c.Key == key)?.Color;
+
+    /// <summary>Colour of a POI category the current proposals were planned for; null for the other categories.</summary>
+    public string? PreferredColor(string? category) =>
+        category is not null && PlannedPreferences.Contains(category) ? CategoryColor(category) : null;
 
     public void TogglePreference(string key)
     {

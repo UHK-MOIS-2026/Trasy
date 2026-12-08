@@ -7,4 +7,5 @@ public record MapScene(GeoPoint? Start, IReadOnlyList<MapRoute> Routes, IReadOnl
 public record MapRoute(int Index, double[][] Coordinates, string Color, bool Active);
 
 /// <param name="Id">POI id passed back to <c>LeafletMap.OnPoiClick</c> when the dot is clicked.</param>
-public record MapPoi(double Lat, double Lon, string Label, bool Chosen, Guid? Id = null);
+/// <param name="Color">Category colour when the user chose the POI's category; null draws the plain dot.</param>
+public record MapPoi(double Lat, double Lon, string Label, bool Chosen, Guid? Id = null, string? Color = null);
