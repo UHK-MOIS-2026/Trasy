@@ -15,7 +15,7 @@
         <div class="card floating-card">
             <header class="route-head">
                 <TrailMark Color="@Format.RouteColor(State.SelectedIndex)" />
-                <h2>@Format.RouteTitle(route)</h2>
+                <h2>@Format.RouteTitle(route, State.PlannedPreferences)</h2>
             </header>
             <ul class="stats">
                 <li>@Format.Activity(route.ActivityType)</li>
@@ -98,7 +98,7 @@
         if (State.Selected is not { } route) return;
         stops = State.AppliedStopIds.Select(id => (route.Pois ?? []).FirstOrDefault(p => p.Id == id)).OfType<RoutePoiDto>().ToList();
         scene = new(State.PlannedStart.Point, [MapScenes.Route(route, State.SelectedIndex, true)], stops.Select(p => MapScenes.Poi(p, true)).ToList());
-        routeName = response.Route?.Name ?? Format.RouteTitle(route);
+        routeName = response.Route?.Name ?? Format.RouteTitle(route, State.PlannedPreferences);
         showSaveForm = false;
     }
     private bool disposed;
@@ -128,7 +128,7 @@
             [MapScenes.Route(route, State.SelectedIndex, active: true)],
             stops.Select(p => MapScenes.Poi(p, chosen: true)).ToList());
 
-        routeName = Format.RouteTitle(route);
+        routeName = Format.RouteTitle(route, State.PlannedPreferences);
         if (SaveAfterLogin && State.SavedRouteId is null)
             await StartSavingAsync();
     }

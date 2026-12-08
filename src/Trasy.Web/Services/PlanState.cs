@@ -34,6 +34,8 @@ public class PlanState
     public string SubmittedPrompt { get; private set; } = "";
     public StartPlace PlannedStart { get; private set; } = new("Hradec Králové – centrum", new(50.2092, 15.8328));
     public GenerateRoutesRequest? EffectiveParameters { get; private set; }
+    /// <summary>POI categories the current proposals were planned for (from the form or recognised by AI).</summary>
+    public IReadOnlyCollection<string> PlannedPreferences => EffectiveParameters?.Preferences ?? [];
     public string? AiMessage { get; private set; }
     public string? Clarification { get; private set; }
     private GenerateRoutesRequest? submittedManualRequest;

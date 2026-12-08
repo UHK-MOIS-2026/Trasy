@@ -87,7 +87,7 @@
     private string ContextLabel => searchResults is not null
         ? "Výběr se vztahuje k nalezeným veřejným trasám. Nejprve jednu otevřete, pak ji můžete spravovat."
         : PlanContext && State.Selected is { } selected
-            ? $"Aktuální návrh {Format.Letter(State.SelectedIndex)}: {Format.RouteTitle(selected)}. Okolí: {State.PlannedStart.Name}."
+            ? $"Aktuální návrh {Format.Letter(State.SelectedIndex)}: {Format.RouteTitle(selected, State.PlannedPreferences)}. Okolí: {State.PlannedStart.Name}."
             : SavedRoute is { } saved ? $"Aktuální trasa: {saved.Name ?? "Bez názvu"}." : "Hledání veřejných tras v okolí vybraného startu.";
     private GeoPoint CurrentStart => PlanContext ? State.PlannedStart.Point : SavedRoute?.Start ?? State.Start.Point;
     private string DraftContextKey => PlanContext
@@ -126,7 +126,7 @@
         var selected = PlanContext ? State.Selected : null;
         var savedId = PlanContext ? State.SavedRouteId : SavedRoute?.Id;
         SaveRouteRequest? current = selected is not null && savedId is null && searchResults is null
-            ? new(Format.RouteTitle(selected), null, selected.ActivityType, selected.Geometry,
+            ? new(Format.RouteTitle(selected, State.PlannedPreferences), null, selected.ActivityType, selected.Geometry,
                 selected.DistanceMeters, selected.DurationSeconds, selected.ElevationGainMeters, false) : null;
         var count = searchResults?.Count ?? (PlanContext ? State.Candidates?.Count ?? 0 : 0);
         var context = new AiCommandContext(count, searchResults is null && count > 0 ? State.SelectedIndex : null,

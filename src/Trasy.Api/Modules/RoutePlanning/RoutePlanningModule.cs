@@ -75,11 +75,25 @@ public sealed class RoutePlanningService(IRouteGenerator generator, IPoiProvider
                 s.Route.ElevationGainMeters,
                 (int)Math.Round(s.Score),
                 GeoJsonLineString.From(s.Route.Geometry),
-                s.Pois.Take(RouteService.MaxPoisInResponse).Select(p => new RoutePoiDto(
+                PreferredFirst(s.Pois, preferences).Take(RouteService.MaxPoisInResponse).Select(p => new RoutePoiDto(
                     p.Poi.Id, p.Poi.Name, p.Poi.Category, GeoPoint.From(p.Poi.Location), Math.Round(p.DistanceMeters)))
                     .ToList(),
                 s.Pois.Count))
             .ToList();
+    }
+
+    /// <summary>
+    /// Puts POIs of the preferred categories ahead of the others before the response limit is applied,
+    /// so that e.g. historic places are not crowded out by dozens of nearer cafés in a town centre.
+    /// The order within each group (nearest first from the provider) is preserved.
+    /// </summary>
+    public static IEnumerable<NearbyPoi> PreferredFirst(IEnumerable<NearbyPoi> pois, IReadOnlyCollection<string> preferences)
+    {
+        if (preferences.Count == 0) return pois;
+        var preferred = new HashSet<string>(preferences, StringComparer.OrdinalIgnoreCase);
+        var list = pois as IReadOnlyCollection<NearbyPoi> ?? pois.ToList();
+        return list.Where(p => p.Poi.Category is { } c && preferred.Contains(c))
+            .Concat(list.Where(p => p.Poi.Category is not { } c || !preferred.Contains(c)));
     }
 }
 

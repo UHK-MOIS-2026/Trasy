@@ -12,7 +12,7 @@
         <aside class="panel">
             <a href="navrhy" class="back-link">← Zpět na návrhy</a>
             <div class="card route-card active">
-                <header><TrailMark Color="@Format.RouteColor(State.SelectedIndex)" /><h3>@Format.Letter(State.SelectedIndex) · @Format.RouteTitle(route)</h3></header>
+                <header><TrailMark Color="@Format.RouteColor(State.SelectedIndex)" /><h3>@Format.Letter(State.SelectedIndex) · @Format.RouteTitle(route, State.PlannedPreferences)</h3></header>
                 <ul class="stats">
                     <li>@Format.Activity(route.ActivityType)</li><li>⇄ @Format.Km(route.DistanceMeters)</li>
                     <li>◷ @Format.Duration(route.DurationSeconds)</li><li>↻ Okruh</li>
@@ -41,7 +41,7 @@
                                 <input type="checkbox" checked="@chosen" disabled="@(!chosen && State.ChosenStops.Count >= MaxStops)" @onchange="() => Toggle(poi.Id)"
                                        @ref="checkboxes[poi.Id]" />
                                 <span class="stop-name">@(poi.Name ?? "Bez názvu")</span>
-                                <span class="chip">@PlanState.CategoryLabel(poi.Category)</span>
+                                <span class="chip @(poi.Category is { } category && State.PlannedPreferences.Contains(category) ? "chip-pref" : null)">@PlanState.CategoryLabel(poi.Category)</span>
                                 <span class="muted small">@poi.DistanceFromRouteMeters.ToString("0") m od původní trasy</span>
                             </label>
                         </li>

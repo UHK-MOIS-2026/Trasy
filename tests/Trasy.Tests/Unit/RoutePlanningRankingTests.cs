@@ -26,8 +26,38 @@ public class RoutePlanningRankingTests
         Assert.Equal(1, candidates[0].Rank);
         Assert.Equal(70, candidates[0].PoiCount);
         Assert.Equal(50, candidates[0].Pois.Count);
-        Assert.All(candidates[0].Pois, poi => Assert.Equal(PoiCategory.Food, poi.Category));
         Assert.True(candidates[0].Score > candidates[1].Score);
+    }
+
+    [Fact]
+    public async Task Response_ListsPreferredCategoriesFirst_WhenNearerPoisWouldFillTheLimit()
+    {
+        var route = Route(15.8);
+        // 50 cafés are all nearer than any nature POI; without prioritising, the response would contain no nature at all.
+        var pois = Pois(PoiCategory.Food, 50).Concat(Pois(PoiCategory.Nature, 20, firstDistance: 100)).ToArray();
+        var service = new RoutePlanningService(new FixedGenerator([route]), new FixedPois(new() { [route.Geometry] = pois }));
+
+        var candidate = (await service.GenerateAsync(Request(), default)).Single();
+
+        Assert.Equal(70, candidate.PoiCount);
+        Assert.Equal(50, candidate.Pois.Count);
+        Assert.All(candidate.Pois.Take(20), poi => Assert.Equal(PoiCategory.Nature, poi.Category));
+        Assert.All(candidate.Pois.Skip(20), poi => Assert.Equal(PoiCategory.Food, poi.Category));
+        // Nearest first within each group.
+        Assert.Equal(candidate.Pois.Take(20).Select(p => p.DistanceFromRouteMeters).Order(), candidate.Pois.Take(20).Select(p => p.DistanceFromRouteMeters));
+        Assert.Equal(candidate.Pois.Skip(20).Select(p => p.DistanceFromRouteMeters).Order(), candidate.Pois.Skip(20).Select(p => p.DistanceFromRouteMeters));
+    }
+
+    [Fact]
+    public async Task Response_KeepsNearestFirst_WithoutPreferences()
+    {
+        var route = Route(15.8);
+        var pois = Pois(PoiCategory.Food, 50).Concat(Pois(PoiCategory.Nature, 20, firstDistance: 100)).ToArray();
+        var service = new RoutePlanningService(new FixedGenerator([route]), new FixedPois(new() { [route.Geometry] = pois }));
+
+        var candidate = (await service.GenerateAsync(Request() with { Preferences = [] }, default)).Single();
+
+        Assert.All(candidate.Pois, poi => Assert.Equal(PoiCategory.Food, poi.Category));
     }
 
     [Fact]
@@ -69,11 +99,11 @@ public class RoutePlanningRankingTests
     private static GenerateRoutesRequest Request() => new(new(50, 15), ActivityType.Hiking, 10, [PoiCategory.Nature], 2);
     private static GeneratedRoute Route(double lon) => new(
         Geo.LineString([new Coordinate(lon, 50), new Coordinate(lon + .01, 50.01), new Coordinate(lon, 50)]), 10_000, 7200, null);
-    private static NearbyPoi[] Pois(string category, int count) => Enumerable.Range(0, count).Select(i => new NearbyPoi(new Poi
+    private static NearbyPoi[] Pois(string category, int count, int firstDistance = 0) => Enumerable.Range(0, count).Select(i => new NearbyPoi(new Poi
     {
         Id = Guid.NewGuid(), ExternalId = $"test:{category}:{i}", Name = $"{category} {i}", Category = category,
         Location = Geo.Point(50, 15),
-    }, i)).ToArray();
+    }, firstDistance + i)).ToArray();
 
     private sealed class FixedGenerator(IReadOnlyList<GeneratedRoute> routes) : IRouteGenerator
     {

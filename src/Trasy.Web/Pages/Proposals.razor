@@ -87,7 +87,7 @@
                 <article class="card route-card @(active ? "active" : null)" @onclick="() => Select(index)">
                     <header>
                         <TrailMark Color="@Format.RouteColor(index)" />
-                        <h3>@Format.Letter(index) · @Format.RouteTitle(route)</h3>
+                        <h3>@Format.Letter(index) · @Format.RouteTitle(route, State.PlannedPreferences)</h3>
                         @if (active && State.HasRecalculatedRoute)
                         {
                             <span class="badge">Upravená trasa</span>
@@ -107,6 +107,10 @@
                         }
                         <li>↻ Okruh</li>
                     </ul>
+                    @if (State.PlannedPreferences.Count > 0)
+                    {
+                        <p class="why"><strong>Vaše zájmy:</strong> @Format.PreferenceSummary(route, State.PlannedPreferences)</p>
+                    }
                     <p class="why"><strong>Po cestě:</strong> @Format.PoiPreview(route)</p>
                     <footer>
                         <span class="muted small">skóre @route.Score / 100 · @route.PoiCount míst u trasy</span>

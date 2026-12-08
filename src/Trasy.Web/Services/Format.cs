@@ -25,16 +25,40 @@ public static class Format
         return t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min" : $"{t.Minutes} min";
     }
 
-    /// <summary>"Okruh – příroda a voda" from the two most common POI categories.</summary>
-    public static string RouteTitle(RouteCandidateDto route)
+    /// <summary>
+    /// "Okruh – příroda a voda" from the two most common POI categories. When the trip has preferences,
+    /// only preferred categories found along the route are used, so the title reflects what the user asked for.
+    /// </summary>
+    public static string RouteTitle(RouteCandidateDto route, IReadOnlyCollection<string>? preferences = null)
     {
-        var top = (route.Pois ?? [])
-            .GroupBy(p => p.Category)
+        var groups = (route.Pois ?? []).GroupBy(p => p.Category).ToList();
+        if (preferences is { Count: > 0 } && groups.Any(g => g.Key is { } c && preferences.Contains(c)))
+            groups = groups.Where(g => g.Key is { } c && preferences.Contains(c)).ToList();
+        var top = groups
             .OrderByDescending(g => g.Count())
             .Take(2)
             .Select(g => PlanState.CategoryLabel(g.Key).ToLowerInvariant())
             .ToList();
         return top.Count == 0 ? "Okruh" : "Okruh – " + string.Join(" a ", top);
+    }
+
+    /// <summary>
+    /// "Historie 4 · Kultura 0" – how many places of each chosen category the route offers.
+    /// The API lists preferred categories first, so counts are exact unless every listed place is preferred
+    /// and more exist beyond the response limit; then they are shown as lower bounds ("50+").
+    /// </summary>
+    public static string PreferenceSummary(RouteCandidateDto route, IReadOnlyCollection<string> preferences)
+    {
+        var pois = route.Pois ?? [];
+        var preferredTotal = pois.Count(p => p.Category is { } c && preferences.Contains(c));
+        var truncated = preferredTotal == pois.Count && route.PoiCount > pois.Count;
+        return string.Join(" · ", PlanState.Categories
+            .Where(c => preferences.Contains(c.Key))
+            .Select(c =>
+            {
+                var count = pois.Count(p => p.Category == c.Key);
+                return $"{c.Label} {count}{(truncated && count > 0 ? "+" : "")}";
+            }));
     }
 
     public static string PoiPreview(RouteCandidateDto route)

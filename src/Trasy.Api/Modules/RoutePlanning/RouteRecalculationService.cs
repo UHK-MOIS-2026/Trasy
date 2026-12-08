@@ -74,7 +74,8 @@ public sealed class RouteRecalculationService(AppDbContext db, IWaypointRouteGen
             throw new ExternalServiceException("Routing nevedl trasu dostatečně blízko všem vybraným zastávkám. Upravte výběr.");
         var orderedIds = orderedStops.Select(p => p.Poi.Id).ToArray();
         var display = orderedIds.Select(id => byId[id])
-            .Concat(near.Where(p => !stopIds.Contains(p.Poi.Id))).Take(RouteService.MaxPoisInResponse)
+            .Concat(RoutePlanningService.PreferredFirst(near.Where(p => !stopIds.Contains(p.Poi.Id)), preferences))
+            .Take(RouteService.MaxPoisInResponse)
             .Select(p => new RoutePoiDto(p.Poi.Id, p.Poi.Name, p.Poi.Category, GeoPoint.From(p.Poi.Location), Math.Round(p.DistanceMeters))).ToArray();
         return new(new(1, "Trasa přes vybrané zastávky", ActivityType.Hiking,
             Math.Round(generated.DistanceMeters), Math.Round(generated.DurationSeconds), generated.ElevationGainMeters,
