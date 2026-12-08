@@ -8,7 +8,7 @@ using Trasy.Api.Modules.Community;
 
 namespace Trasy.Api.Modules.Places.Osm;
 
-public sealed record OsmImportOptions(bool RemoveDemoPois = true);
+public sealed record OsmImportOptions(bool RemoveDemoPois = true, bool RemoveMissingOsmPois = true);
 
 public sealed record OsmImportResult(int Imported, int Removed, int RouteLinks);
 
@@ -72,12 +72,16 @@ public sealed class OsmPoiImporter(AppDbContext db, ILogger<OsmPoiImporter> logg
                     metadata = EXCLUDED.metadata
             """, ct);
 
-        var removed = await db.Database.ExecuteSqlRawAsync(
-            """
-            DELETE FROM pois p
-            WHERE p.external_id LIKE 'osm:%'
-              AND NOT EXISTS (SELECT 1 FROM poi_import i WHERE i.external_id = p.external_id)
-            """, ct);
+        var removed = 0;
+        if (options.RemoveMissingOsmPois)
+        {
+            removed = await db.Database.ExecuteSqlRawAsync(
+                """
+                DELETE FROM pois p
+                WHERE p.external_id LIKE 'osm:%'
+                  AND NOT EXISTS (SELECT 1 FROM poi_import i WHERE i.external_id = p.external_id)
+                """, ct);
+        }
         if (options.RemoveDemoPois)
         {
             removed += await db.Database.ExecuteSqlRawAsync("DELETE FROM pois WHERE external_id LIKE 'demo:%'", ct);

@@ -1,0 +1,75 @@
+name: Import production POIs
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: Import OpenStreetMap points of interest into production Supabase
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  import-pois:
+    if: github.ref == 'refs/heads/dev' && inputs.confirm_production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: production-database
+      queue: max
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Check out importer
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        timeout-minutes: 7
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Build importer
+        timeout-minutes: 8
+        run: dotnet build tools/Trasy.OsmImport --configuration Release --nologo
+      - name: Download Czech OpenStreetMap extract
+        timeout-minutes: 8
+        run: |
+          curl --fail --silent --show-error --location --retry 2 --retry-max-time 360 \
+            --connect-timeout 15 --max-time 120 \
+            --output "$RUNNER_TEMP/czech-republic-latest.osm.pbf" \
+            https://download.geofabrik.de/europe/czech-republic-latest.osm.pbf
+      - name: Import POIs without applying migrations
+        timeout-minutes: 15
+        env:
+          ConnectionStrings__Default: ${{ secrets.SUPABASE_MIGRATION_CONNECTION }}
+          DatabaseConnectionPassword: ${{ secrets.SUPABASE_MIGRATION_PASSWORD }}
+        run: |
+          set -eu
+          if [[ -z "$ConnectionStrings__Default" || -z "$DatabaseConnectionPassword" ]]; then
+            echo 'Supabase migration connection and password secrets are required.'
+            exit 1
+          fi
+          umask 077
+          log_file=$(mktemp "$RUNNER_TEMP/poi-import.XXXXXX")
+          trap 'rm -f "$log_file"' EXIT
+
+          if dotnet run --configuration Release --no-build --project tools/Trasy.OsmImport -- \
+            "$RUNNER_TEMP/czech-republic-latest.osm.pbf" \
+            --no-migrate --keep-demo-pois --keep-missing-osm-pois >"$log_file" 2>&1; then
+            echo 'POI import committed successfully.'
+          else
+            status=$?
+            if [[ "$status" -eq 2 ]]; then
+              echo 'Apply pending database migrations through the deployment workflow first.'
+            else
+              echo 'POI import failed. Check the Supabase connection, permissions and PostGIS.'
+              python3 scripts/migration-diagnostics.py "$log_file"
+            fi
+            exit "$status"
+          fi

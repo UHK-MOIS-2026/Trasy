@@ -36,6 +36,11 @@ public class OsmImportTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         // Second import (fresher extract): node 1 renamed, node 2 deleted from OSM.
         OsmGeo[] second = [Node(1, hk.Lat, hk.Lon, ("tourism", "viewpoint"), ("name", "Bílá věž – ochoz"))];
+        result = await importer.ImportAsync(() => second, new OsmImportOptions(RemoveDemoPois: false, RemoveMissingOsmPois: false), default);
+        Assert.Equal(0, result.Removed);
+        Assert.True(await db.Pois.AnyAsync(p => p.ExternalId == "osm:node/2"));
+        Assert.True(await db.Pois.AnyAsync(p => p.Name == "Bílá věž – ochoz"));
+
         result = await importer.ImportAsync(() => second, new OsmImportOptions(), default);
 
         db.ChangeTracker.Clear();

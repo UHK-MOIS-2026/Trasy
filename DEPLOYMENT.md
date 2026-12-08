@@ -26,6 +26,12 @@ dotnet ef database update --project src/Trasy.Api
 
 U existující databáze ověřte i historii `__EFMigrationsHistory` a vlastnictví tabulek. Nikdy nepoužívejte reset volumes, `EnsureDeleted`, `database drop` ani `DROP EXTENSION ... CASCADE` jako součást deploymentu.
 
+### Ruční import POI do Supabase
+
+Jakmile je [workflow importu](.github/workflows/import-pois.yml) dostupné ve výchozí větvi repozitáře, otevřete **GitHub → Actions → Import production POIs → Run workflow**, vyberte větev `dev` a zaškrtněte potvrzení importu. Workflow používá existující secrets `SUPABASE_MIGRATION_CONNECTION` a `SUPABASE_MIGRATION_PASSWORD`. Zkontrolujte, že míří do databáze použité na Renderu.
+
+Import stáhne aktuální extrakt ČR z Geofabriku. Body přidá nebo aktualizuje podle OSM ID, zachová dříve uložené body a přepočítá vazby na uložené trasy v jedné transakci. Čekající migrace musí nejprve provést běžné nasazení. Import a produkční deployment neběží souběžně. Po úspěchu ověřte v Supabase SQL Editoru počet importovaných bodů pomocí `SELECT COUNT(*) FROM public.pois WHERE external_id LIKE 'osm:%';`. Aktualizaci provedete stejným ručním spuštěním.
+
 ## 2. Render: backend
 
 V [Render](https://render.com/) vytvořte Web Service na Free plánu a připojte GitHub repozitář s větví `dev`. Runtime zvolte Docker, build context kořen repozitáře a Dockerfile `src/Trasy.Api/Dockerfile`; health check path `/health`. Při vytvoření služby může poskytovatel zahájit první deploy: pokračujte teprve, až se rozhodnete jej povolit. Nastavte automatické deploye dle části GitHub Actions níže, aby testy předcházely nasazení a nevznikaly duplicity.

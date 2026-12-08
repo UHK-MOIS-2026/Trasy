@@ -268,6 +268,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- Ruční workflow importuje POI do Supabase ze současného extraktu ČR. Sdílí zámek s nasazením, zachovává existující POI a neaplikuje migrace.
+
 - **2026-12-08 – kontrola požadavků a kritérií MOIS:** doplněno manažerské shrnutí, aktuální Big Picture, sedm vizuálních případů užití a zdůvodnění architektury. Seznam a detail tras chrání přihlašovací e-mail autora (ADR-041), Leaflet zobrazuje názvy POI jako text a generování vrací validační chybu pro `null` v seznamu preferencí. Odstraněn prázdný soubor historie editoru ze statických podkladů. `verify.sh` prošlo bez varování se 220 testy včetně OpenAPI; prošly i 4 testy proxy a 3 testy diagnostiky migrací.
   - Živě ověřeno vyhledání Hradce Králové přes Nominatim, pěší okruh přes ORS a Ollama (`qwen3:8b`) s vlastním MCP. Úplné české zadání vrátilo dva návrhy, navazující příkaz vybral druhý a zadání bez délky vyžádalo upřesnění. Veřejný `/health` vrátil `Healthy`.
   - V Chrome nad dočasným PostGIS prošlo ruční plánování, přepočet zastávky, registrace s návratem k trase, uložení, zveřejnění, komunitní hledání, oblíbené a hodnocení. Leaflet zachoval doslovný popisek POI a API vrátilo `400` s chybou `preferences` pro neplatnou položku.
