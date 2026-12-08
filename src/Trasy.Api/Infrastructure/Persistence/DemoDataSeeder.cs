@@ -69,9 +69,9 @@ public sealed class DemoDataSeeder(
         var hucak = new GeoPoint(50.2068, 15.8382);
 
         var okruh = await SeedRouteAsync(anna, "Okruh kolem Hradce", ActivityType.Hiking, center, 22, 0, true);
-        var labe = await SeedRouteAsync(petr, "Výlet kolem Labe", ActivityType.Cycling, hucak, 31, 1, true);
-        var lesy = await SeedRouteAsync(anna, "Přes Hradecké lesy", ActivityType.Cycling, biricka, 25, 2, true);
-        var chlum = await SeedRouteAsync(petr, "Na Chlum a zpět", ActivityType.Cycling, center, 40, 2, true);
+        var labe = await SeedRouteAsync(petr, "Procházka kolem Labe", ActivityType.Hiking, hucak, 8, 1, true);
+        var lesy = await SeedRouteAsync(anna, "Přes Hradecké lesy", ActivityType.Hiking, biricka, 15, 2, true);
+        var chlum = await SeedRouteAsync(petr, "Na Chlum a zpět", ActivityType.Hiking, center, 20, 2, true);
         var vecerni = await SeedRouteAsync(petr, "Večerní okruh Novým Hradcem", ActivityType.Hiking, biricka, 12, 0, true);
         await SeedRouteAsync(demo, "Moje procházka centrem", ActivityType.Hiking, center, 6, 1, false);
 

@@ -29,9 +29,17 @@ public static class DatabaseInitializer
         // Connection string is resolved lazily so tests / containers can override it (ConnectionStrings__Default).
         services.AddDbContext<AppDbContext>((sp, options) => options
             .UseNpgsql(
-                sp.GetRequiredService<IConfiguration>().GetConnectionString("Default"),
+                BuildConnectionString(sp.GetRequiredService<IConfiguration>()),
                 npgsql => npgsql.UseNetTopologySuite())
             .UseSnakeCaseNamingConvention());
+
+    public static string BuildConnectionString(IConfiguration configuration)
+    {
+        var connection = new Npgsql.NpgsqlConnectionStringBuilder(configuration.GetConnectionString("Default") ?? "");
+        if (configuration["DatabaseConnectionPassword"] is { Length: > 0 } password)
+            connection.Password = password;
+        return connection.ConnectionString;
+    }
 
     public static async Task InitializeDatabaseAsync(this WebApplication app)
     {

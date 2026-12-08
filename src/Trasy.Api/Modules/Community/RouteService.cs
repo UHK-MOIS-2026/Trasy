@@ -19,12 +19,14 @@ public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
     public async Task<RouteDetailDto> SaveAsync(Guid ownerId, SaveRouteRequest request, CancellationToken ct)
     {
         var errors = new ValidationErrors();
+        if (request.ActivityType != ActivityType.Hiking)
+            errors.Add("activityType", "Podporovaná je pouze pěší turistika.");
         ValidateName(request.Name, errors);
         ValidateDescription(request.Description, errors);
-        if (request.DistanceMeters is <= 0) errors.Add("distanceMeters", "Must be positive.");
-        if (request.DurationSeconds is <= 0) errors.Add("durationSeconds", "Must be positive.");
+        if (request.DistanceMeters is <= 0) errors.Add("distanceMeters", "Hodnota musí být kladná.");
+        if (request.DurationSeconds is <= 0) errors.Add("durationSeconds", "Hodnota musí být kladná.");
         LineString? line = null;
-        if (request.Geometry is null) errors.Add("geometry", "Geometry is required.");
+        if (request.Geometry is null) errors.Add("geometry", "Chybí geometrie trasy.");
         else line = request.Geometry.ToLineString(errors, "geometry");
         errors.ThrowIfAny();
 
@@ -64,7 +66,7 @@ public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
             .Select(r => new
             {
                 Route = r,
-                OwnerName = r.Owner.DisplayName ?? r.Owner.UserName ?? "",
+                OwnerName = r.Owner.DisplayName ?? RouteQueries.DefaultOwnerName,
                 AverageRating = r.Ratings.Average(x => (double?)x.Value),
                 RatingCount = r.Ratings.Count,
                 IsFavorite = r.Favorites.Any(f => f.UserId == viewerId),
@@ -76,7 +78,7 @@ public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
                     .ToList(),
             })
             .FirstOrDefaultAsync(ct)
-            ?? throw new NotFoundException($"Route {routeId} was not found.");
+            ?? throw new NotFoundException("Trasa nebyla nalezena.");
 
         var route = row.Route;
         return new RouteDetailDto(
@@ -142,12 +144,14 @@ public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
     public async Task<IReadOnlyList<RouteSummaryDto>> SearchPublicAsync(PublicRouteQuery query, CancellationToken ct)
     {
         var errors = new ValidationErrors();
-        if (!Geo.IsValidLatLon(query.Lat, query.Lon)) errors.Add("lat/lon", "Invalid coordinates.");
+        if (query.Activity is { } requestedActivity && requestedActivity != ActivityType.Hiking)
+            errors.Add("activity", "Podporovaná je pouze pěší turistika.");
+        if (!Geo.IsValidLatLon(query.Lat, query.Lon)) errors.Add("lat/lon", "Neplatné souřadnice.");
         if (query.RadiusKm is <= 0 or > MaxSearchRadiusKm)
-            errors.Add("radiusKm", $"Must be between 0 and {MaxSearchRadiusKm} km.");
-        if (query.Take is < 1 or > MaxPageSize) errors.Add("take", $"Must be between 1 and {MaxPageSize}.");
+            errors.Add("radiusKm", $"Okruh hledání musí být větší než 0 a nejvýše {MaxSearchRadiusKm} km.");
+        if (query.Take is < 1 or > MaxPageSize) errors.Add("take", $"Počet výsledků musí být od 1 do {MaxPageSize}.");
         if (query.MinLengthKm > query.MaxLengthKm)
-            errors.Add("minLengthKm", "Must not be greater than maxLengthKm.");
+            errors.Add("minLengthKm", "Minimální délka nesmí být větší než maximální.");
         errors.ThrowIfAny();
 
         var origin = Geo.Point(query.Lat, query.Lon);
@@ -176,22 +180,22 @@ public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
     {
         var route = await db.Routes.FirstOrDefaultAsync(r => r.Id == routeId, ct);
         if (route is null || (!route.IsPublic && route.OwnerId != userId))
-            throw new NotFoundException($"Route {routeId} was not found.");
+            throw new NotFoundException("Trasa nebyla nalezena.");
         if (route.OwnerId != userId)
-            throw new ForbiddenException("Only the owner can modify this route.");
+            throw new ForbiddenException("Upravit trasu může jen její autor.");
         return route;
     }
 
     private static void ValidateName(string? name, ValidationErrors errors)
     {
-        if (string.IsNullOrWhiteSpace(name)) errors.Add("name", "Name is required.");
+        if (string.IsNullOrWhiteSpace(name)) errors.Add("name", "Zadejte název trasy.");
         else if (name.Trim().Length > SavedRoute.NameMaxLength)
-            errors.Add("name", $"Name must be at most {SavedRoute.NameMaxLength} characters.");
+            errors.Add("name", $"Název může mít nejvýše {SavedRoute.NameMaxLength} znaků.");
     }
 
     private static void ValidateDescription(string? description, ValidationErrors errors)
     {
         if (description?.Trim().Length > SavedRoute.DescriptionMaxLength)
-            errors.Add("description", $"Description must be at most {SavedRoute.DescriptionMaxLength} characters.");
+            errors.Add("description", $"Popis může mít nejvýše {SavedRoute.DescriptionMaxLength} znaků.");
     }
 }

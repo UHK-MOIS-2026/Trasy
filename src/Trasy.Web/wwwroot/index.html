@@ -6,11 +6,30 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Výletník</title>
     <base href="/" />
+    <script>
+        // Apply the saved theme before first paint (no light flash). Storage may be unavailable (private mode) – then follow the system.
+        window.trasyTheme = {
+            get: function () { try { return localStorage.getItem('trasy-theme'); } catch (e) { return null; } },
+            apply: function (theme) {
+                if (theme === 'dark' || theme === 'light') document.documentElement.setAttribute('data-theme', theme);
+                else document.documentElement.removeAttribute('data-theme');
+            },
+            set: function (theme) {
+                try { localStorage.setItem('trasy-theme', theme); } catch (e) { }
+                window.trasyTheme.apply(theme);
+            },
+            isDark: function () {
+                var t = document.documentElement.getAttribute('data-theme');
+                if (t) return t === 'dark';
+                return window.matchMedia('(prefers-color-scheme: dark)').matches;
+            }
+        };
+        window.trasyTheme.apply(window.trasyTheme.get());
+    </script>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
           integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
     <link rel="stylesheet" href="css/app.css" />
     <link rel="icon" type="image/png" href="favicon.png" />
-    <link href="Trasy.Web.styles.css" rel="stylesheet" />
 </head>
 
 <body>

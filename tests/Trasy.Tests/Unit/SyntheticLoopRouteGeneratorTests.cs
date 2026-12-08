@@ -10,7 +10,7 @@ public class SyntheticLoopRouteGeneratorTests
     [Theory]
     [InlineData(ActivityType.Hiking, 5_000)]
     [InlineData(ActivityType.Hiking, 20_000)]
-    [InlineData(ActivityType.Cycling, 60_000)]
+    [InlineData(ActivityType.Hiking, 15_000)]
     public async Task Loops_StartAndEndAtStart_AndAreCloseToTargetLength(ActivityType activity, double target)
     {
         var start = Geo.Point(50.2092, 15.8328);
@@ -39,7 +39,7 @@ public class SyntheticLoopRouteGeneratorTests
     [Fact]
     public async Task Generation_IsDeterministic()
     {
-        var request = new RouteGenerationRequest(Geo.Point(50.2092, 15.8328), ActivityType.Cycling, 30_000, 2);
+        var request = new RouteGenerationRequest(Geo.Point(50.2092, 15.8328), ActivityType.Hiking, 10_000, 2);
 
         var first = await _generator.GenerateLoopsAsync(request, default);
         var second = await _generator.GenerateLoopsAsync(request, default);

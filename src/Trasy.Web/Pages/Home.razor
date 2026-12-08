@@ -12,85 +12,175 @@
         <span class="tag">⌖ Pěší výlety v okolí Hradce Králové</span>
         <h1>Popište výlet.<br />Trasu najdeme spolu.</h1>
         <p class="lead">
-            Napište, co chcete vidět a kolik máte času. Navrhneme několik okruhů,
+            Napište délku pěšího výletu a co chcete vidět. Navrhneme několik okruhů,
             vyberete si zastávky a hotovou trasu uvidíte na mapě.
         </p>
 
-        <section class="card prompt-card">
-            <label for="trip-description" class="card-label">Jaký výlet si představujete?</label>
-            <textarea id="trip-description" rows="3" @bind="State.Description"
-                      placeholder="Např. sobotní procházka lesem kolem rybníků, asi 3 hodiny, na konci kafe."></textarea>
-            <p class="wire-note">
-                ✎ Rozbor textu umělou inteligencí zatím v API není – text je jen poznámka.
-                Trasu určí upřesnění níže.
-            </p>
+        <div class="pill-row planning-mode" role="group" aria-label="Způsob plánování">
+            <button type="button" class="pill @(State.UseAi ? "pill-on" : null)" aria-pressed="@State.UseAi"
+                    @onclick="() => State.UseAi = true">Zadat pomocí AI</button>
+            <button type="button" class="pill @(!State.UseAi ? "pill-on" : null)" aria-pressed="@(!State.UseAi)"
+                    @onclick="() => State.UseAi = false">Vybrat ručně</button>
+        </div>
 
-            <div class="refine">
-                <span class="muted small">Upřesnění:</span>
-                <label class="pill">
-                    Start:
-                    <select @bind="State.StartIndex">
-                        @for (var i = 0; i < PlanState.StartPlaces.Length; i++)
-                        {
-                            <option value="@i">@PlanState.StartPlaces[i].Name</option>
-                        }
-                    </select>
-                </label>
-                <span class="pill pill-dashed" title="API zatím generuje pouze okruhy">Typ: okruh</span>
-                <label class="pill">
-                    Náročnost:
-                    <select @bind="State.DifficultyIndex">
-                        @for (var i = 0; i < PlanState.Difficulties.Length; i++)
-                        {
-                            <option value="@i">@PlanState.Difficulties[i].Label (@PlanState.Difficulties[i].DistanceKm km)</option>
-                        }
-                    </select>
-                </label>
-            </div>
+        <form class="prompt-card prompt-card-steps" @onsubmit="Submit" @onsubmit:preventDefault>
+            @if (State.UseAi)
+            {
+                <div class="steps">
+                    <section class="step" aria-labelledby="step-prompt">
+                        <span class="step-num" aria-hidden="true">1</span>
+                        <div class="step-body">
+                            <h2 id="step-prompt"><label for="trip-description">Popište výlet vlastními slovy</label></h2>
+                            <textarea id="trip-description" class="prompt-input" rows="5" @bind="State.Description" @bind:event="oninput" required maxlength="2000"
+                                      aria-describedby="prompt-help"
+                                      placeholder="Např. pěší okruh 10 km se startem v Adršpachu, preferuji přírodu a vyhlídky."></textarea>
+                            <p id="prompt-help" class="muted small">Uveďte start, délku v km a co chcete vidět. Plánujeme pěší okruhy; co chybí, doptáme se.</p>
+                        </div>
+                    </section>
 
-            <div class="refine">
-                <span class="muted small">Co chci vidět:</span>
-                @foreach (var category in PlanState.Categories)
+                    <section class="step" aria-labelledby="step-ai-start">
+                        <span class="step-num" aria-hidden="true">2</span>
+                        <div class="step-body">
+                            <h2 id="step-ai-start">Odkud vyrazíte?</h2>
+                            <label class="check-row"><input type="checkbox" @bind="State.UseMapStart" /> Vybrat start na mapě</label>
+                            <p class="muted small">@(State.UseMapStart ? "Start určuje bod v mapě; místo uvedené v popisu jej nepřepíše." : "Start vyčteme z popisu. Při nejasnosti požádáme o upřesnění. Název ověřujeme přes Nominatim / OpenStreetMap, nezadávejte důvěrné údaje.")</p>
+                            @if (State.UseMapStart)
+                            {
+                                <StartPicker Stepped="true" ShowSearch="false" OnChanged="StateHasChanged" />
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+
+            @if (!State.UseAi)
+            {
+                <div class="steps">
+                    <section class="step" aria-labelledby="step-start">
+                        <span class="step-num" aria-hidden="true">1</span>
+                        <div class="step-body">
+                            <h2 id="step-start">Odkud vyrazíte?</h2>
+                            <StartPicker Stepped="true" OnChanged="StateHasChanged" />
+                        </div>
+                    </section>
+
+                    <section class="step" aria-labelledby="step-distance">
+                        <span class="step-num" aria-hidden="true">2</span>
+                        <div class="step-body">
+                            <div class="step-head">
+                                <h2 id="step-distance">Jak dlouhý okruh?</h2>
+                                <p class="distance-readout">
+                                    <span class="distance-value">@State.DistanceKm km</span>
+                                    <span class="muted small">@WalkingTime(State.DistanceKm)</span>
+                                </p>
+                            </div>
+                            <input type="range" class="distance-range" min="1" max="99" step="1"
+                                   @bind="State.DistanceKm" @bind:event="oninput"
+                                   aria-label="Délka okruhu v km" aria-valuetext="@($"{State.DistanceKm} km")" />
+                            <div class="pill-row" role="group" aria-label="Rychlá volba délky">
+                                @foreach (var km in QuickDistances)
+                                {
+                                    var on = State.DistanceKm == km;
+                                    <button type="button" class="pill distance-chip @(on ? "distance-chip-on" : null)" aria-pressed="@on"
+                                            @onclick="() => State.DistanceKm = km">@km km</button>
+                                }
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="step" aria-labelledby="step-interests">
+                        <span class="step-num" aria-hidden="true">3</span>
+                        <div class="step-body">
+                            <h2 id="step-interests">Co chcete cestou vidět? <span class="step-hint">(můžete víc)</span></h2>
+                            <div class="interest-grid">
+                                @foreach (var category in PlanState.Categories)
+                                {
+                                    var on = State.Preferences.Contains(category.Key);
+                                    <button type="button" class="interest-tile @(on ? "interest-tile-on" : null)" aria-pressed="@on"
+                                            @onclick="() => State.TogglePreference(category.Key)">
+                                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+                                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="@CategoryIcon(category.Key)" /></svg>
+                                        <span>@category.Label</span>
+                                        @if (on)
+                                        {
+                                            <svg class="interest-check" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                                 stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+                                        }
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            }
+
+            @if (formError is not null) { <p class="alert" role="alert">@formError</p> }
+            <div class="card-footer steps-footer">
+                @if (State.UseAi)
                 {
-                    var on = State.Preferences.Contains(category.Key);
-                    <button type="button" class="pill @(on ? "pill-on" : "pill-dashed")" aria-pressed="@on"
-                            @onclick="() => State.TogglePreference(category.Key)">
-                        @(on ? "✓ " : "+ ")@category.Label
-                    </button>
+                    <p class="steps-summary"><strong>Pěší okruh podle popisu</strong> <span class="muted">@(State.UseMapStart ? $"· start z mapy: {State.Start.Name}" : "· start i délku vyčteme z textu")</span></p>
                 }
-            </div>
-
-            <div class="card-footer">
-                <p class="muted small">Pěšky · okruh cca @State.Difficulty.DistanceKm km ze startu @State.Start.Name.</p>
+                else
+                {
+                    <p class="steps-summary"><strong>Okruh @State.DistanceKm km</strong> <span class="muted">@($"· z {State.Start.Name}{ChosenInterests()}")</span></p>
+                }
                 <div class="actions">
-                    <button type="button" class="btn btn-outline" @onclick="Surprise">Překvapte mě</button>
-                    <button type="button" class="btn btn-primary" @onclick="Submit">Navrhnout trasy →</button>
+                    <button type="submit" class="btn btn-primary">Navrhnout trasy →</button>
                 </div>
             </div>
-        </section>
+        </form>
 
-        <div class="inspirations">
-            <p class="muted small">Nebo začněte inspirací</p>
-            <div class="pill-row">
-                @foreach (var preset in PlanState.Presets)
-                {
-                    <button type="button" class="pill" @onclick="() => State.ApplyPreset(preset)">@preset.Title</button>
-                }
-            </div>
-        </div>
+
     </div>
 </div>
 
 @code {
+    private string? formError;
+    private static readonly int[] QuickDistances = [5, 10, 15, 20];
+
+    // Stroke icons for the interest tiles (design "Formulář B · Tři kroky").
+    private static string CategoryIcon(string key) => key switch
+    {
+        "nature" => "M12 3l-6 9h4l-3 5h10l-3-5h4z M12 17v4",
+        "water" => "M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0 M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0",
+        "viewpoint" => "M3 20l6-10 4 6 3-4 5 8z M17 5h.01",
+        "historic" => "M4 21V8h2V5h2v3h3V5h2v3h3V5h2v3h2v13z M10 21v-4h4v4",
+        "culture" => "M3 10l9-6 9 6z M6 10v8 M10 10v8 M14 10v8 M18 10v8 M3 21h18",
+        "food" => "M5 8h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z M16 10h2a2 2 0 0 1 0 4h-2 M9 3v2 M12 3v2",
+        _ => "M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"
+    };
+
+    // Rough estimate at 4 km/h; the real duration comes from the generated route.
+    private static string WalkingTime(int km)
+    {
+        var minutes = (int)Math.Round(km / 4.0 * 60);
+        var hours = minutes / 60;
+        var rest = minutes % 60;
+        var text = (hours > 0 ? $"{hours} h" : "") + (hours > 0 && rest > 0 ? " " : "") + (rest > 0 ? $"{rest} min" : "");
+        return $"orientačně {text} chůze";
+    }
+
+    private string ChosenInterests()
+    {
+        var labels = PlanState.Categories.Where(c => State.Preferences.Contains(c.Key)).Select(c => c.Label.ToLowerInvariant()).ToList();
+        return labels.Count == 0 ? "" : " · " + string.Join(", ", labels);
+    }
+
     private void Submit()
     {
+        if (State.UseAi && string.IsNullOrWhiteSpace(State.Description))
+        {
+            formError = "Napište popis výletu, nebo zvolte ruční plánování.";
+            return;
+        }
+        if (!State.UseAi && State.DistanceKm is < 1 or > 99)
+        {
+            formError = "Zvolte délku okruhu od 1 do 99 km.";
+            return;
+        }
+        formError = null;
         State.Submit();
         Nav.NavigateTo("navrhy");
     }
 
-    private void Surprise()
-    {
-        State.ApplyPreset(PlanState.Presets[Random.Shared.Next(PlanState.Presets.Length)]);
-        Submit();
-    }
 }

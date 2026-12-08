@@ -8,27 +8,45 @@
     private IJSObjectReference? module;
     private DotNetObjectReference<LeafletMap>? self;
     private MapScene? drawn;
+    // The component can be disposed while awaiting the module import (e.g. the user navigates away);
+    // after that its element is gone and Leaflet would throw "Map container not found".
+    private bool disposed;
 
     [Parameter] public string? Class { get; set; }
     [Parameter] public bool Interactive { get; set; } = true;
     [Parameter] public int Zoom { get; set; } = 12;
     [Parameter] public MapScene? Scene { get; set; }
     [Parameter] public EventCallback<int> OnRouteClick { get; set; }
+    [Parameter] public EventCallback<GeoPoint> OnPointClick { get; set; }
+    /// <summary>When set, POI dots become clickable and report their <see cref="MapPoi.Id"/>.</summary>
+    [Parameter] public EventCallback<Guid> OnPoiClick { get; set; }
+
+    [JSInvokable]
+    public Task PoiClicked(string id) => Guid.TryParse(id, out var poiId) ? OnPoiClick.InvokeAsync(poiId) : Task.CompletedTask;
+
+    [JSInvokable]
+    public Task PointClicked(double lat, double lon) => OnPointClick.InvokeAsync(new GeoPoint(lat, lon));
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
-            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/map.js");
+            var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./js/map.js");
+            if (disposed)
+            {
+                await imported.DisposeAsync();
+                return;
+            }
+            module = imported;
             self = DotNetObjectReference.Create(this);
             // Initial view: Hradec Králové; a scene with Fit = true zooms to its routes.
             await module.InvokeVoidAsync("init", element, 50.2092, 15.8328, Zoom, Interactive, self);
         }
         // Redraw only when the page hands over a new scene instance.
-        if (module is not null && Scene is not null && !ReferenceEquals(Scene, drawn))
+        if (!disposed && module is not null && Scene is not null && !ReferenceEquals(Scene, drawn))
         {
             drawn = Scene;
-            await module.InvokeVoidAsync("render", element, Scene);
+            await module.InvokeVoidAsync("render", element, Scene, OnPoiClick.HasDelegate);
         }
     }
 
@@ -37,6 +55,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        disposed = true;
         try
         {
             if (module is not null)

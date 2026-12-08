@@ -17,19 +17,19 @@ internal sealed class AppExceptionHandler(IProblemDetailsService problemDetails)
             NotFoundException e => new ProblemDetails
             {
                 Status = StatusCodes.Status404NotFound,
-                Title = "Not found",
+                Title = "Požadovaná položka nebyla nalezena.",
                 Detail = e.Message,
             },
             ForbiddenException e => new ProblemDetails
             {
                 Status = StatusCodes.Status403Forbidden,
-                Title = "Forbidden",
+                Title = "K této akci nemáte oprávnění.",
                 Detail = e.Message,
             },
             ExternalServiceException e => new ProblemDetails
             {
                 Status = e.IsTransient ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status502BadGateway,
-                Title = "External service error",
+                Title = "Externí služba vrátila chybu.",
                 Detail = e.Message,
             },
             _ => null,

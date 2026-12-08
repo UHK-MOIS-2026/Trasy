@@ -1,6 +1,8 @@
 ﻿@inherits LayoutComponentBase
 @implements IDisposable
 @inject NavigationManager Nav
+@inject AuthService Auth
+@inject PlanState Plan
 
 <div class="app">
     <header class="topbar">
@@ -9,15 +11,51 @@
             <span><strong>Výletník</strong><small>pěšky po Hradecku</small></span>
         </a>
         <Stepper Current="@step" />
-        <a href="ulozene" class="btn btn-outline">Uložené trasy</a>
+        <nav class="account-nav" aria-label="Uživatelský účet">
+            <ThemeToggle />
+            <a href="komunita" class="btn btn-outline">Trasy v okolí</a>
+            <AuthorizeView>
+                <Authorized Context="auth">
+                    <a href="ulozene" class="btn btn-outline">Uložené trasy</a>
+                    <a href="oblibene" class="btn btn-outline">Oblíbené</a>
+                    <span class="account-name" title="@auth.User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value">
+                        @auth.User.Identity?.Name
+                    </span>
+                    <button type="button" class="btn btn-quiet" disabled="@loggingOut" @onclick="LogOutAsync">
+                        @(loggingOut ? "Odhlašuji…" : "Odhlásit")
+                    </button>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="prihlaseni" class="btn btn-outline">Přihlásit</a>
+                    <a href="registrace" class="btn btn-primary">Registrovat</a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </nav>
     </header>
-    <main class="app-main">
-        @Body
-    </main>
+    @if (accountError is not null)
+    {
+        <div class="account-alert" role="alert">@accountError</div>
+    }
+    @* @Body must stay at the same place in the render tree: switching wrapper elements per step made Blazor
+       dispose and recreate the page on every map/non-map navigation (duplicate API calls, maps initialised
+       on removed elements). Only the wrapper's class changes; the footer is a sibling after the page. *@
+    <div class="@(IsMapStep ? "app-fill" : "app-scroll")">
+        <main class="app-main">
+            @Body
+        </main>
+        @if (!IsMapStep)
+        {
+            <SiteFooter />
+        }
+    </div>
 </div>
 
 @code {
     private int step;
+    private bool loggingOut;
+    private string? accountError;
+    // Steps 2–4 fill the whole window with a map; the footer would only steal its height.
+    private bool IsMapStep => step is >= 2 and <= 4;
 
     protected override void OnInitialized()
     {
@@ -39,6 +77,26 @@
         "mapa" => 4,
         _ => 0,
     };
+
+    private async Task LogOutAsync()
+    {
+        loggingOut = true;
+        try
+        {
+            accountError = null;
+            var result = await Auth.LogOutAsync();
+            if (result.Succeeded)
+            {
+                Plan.AiCommandDraft = Plan.AiCommandDraftContextKey = "";
+                Nav.NavigateTo("");
+            }
+            else accountError = result.Error;
+        }
+        finally
+        {
+            loggingOut = false;
+        }
+    }
 
     public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
 }

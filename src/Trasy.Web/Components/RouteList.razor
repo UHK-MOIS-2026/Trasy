@@ -1,0 +1,28 @@
+@foreach (var route in Routes)
+{
+    <article class="card route-card" @key="route.Id">
+        <header>
+            <TrailMark />
+            <h2><a href="@($"trasy/{route.Id}")">@(route.Name ?? "Bez názvu")</a></h2>
+        </header>
+        <ul class="stats">
+            <li>⇄ @Format.Km(route.DistanceMeters)</li>
+            <li>◷ @Format.Duration(route.DurationSeconds)</li>
+            <li>@(route.IsPublic ? "Veřejná" : "Soukromá")</li>
+            <li>★ @(route.AverageRating is { } rating ? rating.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("cs-CZ")) : "Bez hodnocení") (@route.RatingCount)</li>
+            @if (route.DistanceFromSearchOriginMeters is { } distance)
+            {
+                <li>Start @Format.Km(distance) od vybraného místa</li>
+            }
+        </ul>
+        @if (!string.IsNullOrWhiteSpace(route.OwnerName))
+        {
+            <p class="muted small">Autor: @route.OwnerName</p>
+        }
+        <a class="btn btn-outline" href="@($"trasy/{route.Id}")">Otevřít trasu</a>
+    </article>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<RouteSummaryDto> Routes { get; set; } = [];
+}

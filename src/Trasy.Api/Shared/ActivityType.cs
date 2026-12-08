@@ -3,7 +3,6 @@ namespace Trasy.Api.Shared;
 public enum ActivityType
 {
     Hiking,
-    Cycling,
 }
 
 public static class ActivitySpeeds
@@ -12,7 +11,6 @@ public static class ActivitySpeeds
     public static double MetersPerSecond(ActivityType activity) => activity switch
     {
         ActivityType.Hiking => 4.5 / 3.6,
-        ActivityType.Cycling => 15.0 / 3.6,
         _ => throw new ArgumentOutOfRangeException(nameof(activity), activity, null),
     };
 

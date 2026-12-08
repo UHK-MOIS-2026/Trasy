@@ -33,15 +33,19 @@ public sealed class RoutePlanningService(IRouteGenerator generator, IPoiProvider
     public async Task<IReadOnlyList<RouteCandidateDto>> GenerateAsync(GenerateRoutesRequest request, CancellationToken ct)
     {
         var errors = new ValidationErrors();
+        if (request.ActivityType != ActivityType.Hiking)
+            errors.Add("activityType", "Podporovaná je pouze pěší turistika.");
         if (request.Start is null || !Geo.IsValidLatLon(request.Start.Lat, request.Start.Lon))
-            errors.Add("start", "Valid start coordinates are required.");
+            errors.Add("start", "Zadejte platný start trasy.");
         if (request.DistanceKm is < MinDistanceKm or > MaxDistanceKm)
-            errors.Add("distanceKm", $"Must be between {MinDistanceKm} and {MaxDistanceKm} km.");
+            errors.Add("distanceKm", $"Délka okruhu musí být od {MinDistanceKm} do {MaxDistanceKm} km.");
         if (request.Alternatives is < 1 or > MaxAlternatives)
-            errors.Add("alternatives", $"Must be between 1 and {MaxAlternatives}.");
-        var preferences = (request.Preferences ?? []).Select(p => p.Trim().ToLowerInvariant()).Distinct().ToList();
+            errors.Add("alternatives", $"Počet návrhů musí být od 1 do {MaxAlternatives}.");
+        if (request.Preferences?.Any(p => p is null) == true)
+            errors.Add("preferences", "Preference musí obsahovat pouze podporované kategorie POI.");
+        var preferences = (request.Preferences ?? []).OfType<string>().Select(p => p.Trim().ToLowerInvariant()).Distinct().ToList();
         foreach (var unknown in preferences.Where(p => !PoiCategory.All.Contains(p)))
-            errors.Add("preferences", $"Unknown preference '{unknown}'. Allowed: {string.Join(", ", PoiCategory.All)}.");
+            errors.Add("preferences", $"Neznámá preference '{unknown}'. Povolené: {string.Join(", ", PoiCategory.All)}.");
         errors.ThrowIfAny();
 
         var targetMeters = request.DistanceKm * 1000;
@@ -50,11 +54,13 @@ public sealed class RoutePlanningService(IRouteGenerator generator, IPoiProvider
                 Geo.Point(request.Start!.Lat, request.Start.Lon), request.ActivityType, targetMeters, request.Alternatives),
             ct);
 
-        var scored = new List<(GeneratedRoute Route, IReadOnlyList<NearbyPoi> Pois, int Score)>();
+        var scored = new List<(GeneratedRoute Route, IReadOnlyList<NearbyPoi> Pois, double Score)>();
         foreach (var route in generated)
         {
+            if (!double.IsFinite(route.DistanceMeters) || route.DistanceMeters <= 0)
+                throw new ExternalServiceException("Služba plánování tras vrátila neplatnou délku trasy.");
             var pois = await poiProvider.FindNearRouteAsync(route.Geometry, RouteService.PoiSearchRadiusMeters, ct);
-            var score = RouteRanker.Score(targetMeters, route.DistanceMeters, pois.Select(p => p.Poi.Category), preferences);
+            var score = RouteRanker.CalculateScore(targetMeters, route.DistanceMeters, pois.Select(p => p.Poi.Category), preferences);
             scored.Add((route, pois, score));
         }
 
@@ -67,7 +73,7 @@ public sealed class RoutePlanningService(IRouteGenerator generator, IPoiProvider
                 Math.Round(s.Route.DistanceMeters),
                 Math.Round(s.Route.DurationSeconds),
                 s.Route.ElevationGainMeters,
-                s.Score,
+                (int)Math.Round(s.Score),
                 GeoJsonLineString.From(s.Route.Geometry),
                 s.Pois.Take(RouteService.MaxPoisInResponse).Select(p => new RoutePoiDto(
                     p.Poi.Id, p.Poi.Name, p.Poi.Category, GeoPoint.From(p.Poi.Location), Math.Round(p.DistanceMeters)))
@@ -89,13 +95,20 @@ public static class RoutePlanningModule
 
         if (!string.IsNullOrWhiteSpace(orsSection[nameof(OpenRouteServiceOptions.ApiKey)]))
         {
-            services.AddHttpClient<IRouteGenerator, OpenRouteServiceRouteGenerator>(c => c.Timeout = TimeSpan.FromSeconds(30));
+            services.AddHttpClient<OpenRouteServiceRouteGenerator>(c =>
+            {
+                c.Timeout = TimeSpan.FromSeconds(30);
+                c.MaxResponseContentBufferSize = 8 * 1024 * 1024;
+            });
+            services.AddTransient<IRouteGenerator>(sp => sp.GetRequiredService<OpenRouteServiceRouteGenerator>());
+            services.AddTransient<IWaypointRouteGenerator>(sp => sp.GetRequiredService<OpenRouteServiceRouteGenerator>());
         }
         else
         {
             services.AddSingleton<IRouteGenerator, SyntheticLoopRouteGenerator>();
+            services.AddSingleton<IWaypointRouteGenerator, UnavailableWaypointRouteGenerator>();
         }
-        return services.AddScoped<RoutePlanningService>();
+        return services.AddScoped<RoutePlanningService>().AddScoped<RouteRecalculationService>();
     }
 
     public static IEndpointRouteBuilder MapRoutePlanningEndpoints(this IEndpointRouteBuilder app)
@@ -105,6 +118,14 @@ public static class RoutePlanningModule
             .WithTags("Route planning")
             .WithSummary("Generate ranked round-trip candidates from a start point and target length")
             .WithDescription($"Preferences: {string.Join(", ", PoiCategory.All)}. Candidates are not stored; save one via POST /api/routes.");
+        app.MapPost("/api/planning/recalculate", (RecalculateRouteRequest request, RouteRecalculationService service, CancellationToken ct) =>
+                service.RecalculateAsync(request, ct))
+            .WithTags("Route planning")
+            .WithSummary("Recalculate a closed hiking loop through selected nearby POIs")
+            .WithDescription("Original closed GeoJSON geometry (up to 20000 points, at most 300 km), 1–10 unique stopIds within 500 m of that geometry, target distanceKm 1–200 and optional preferences. Preserves approximate loop shape with intermediate anchors. Visits stops in original traversal order; ORS snaps to paths within 100 m. Requires ORS; no synthetic fallback. Does not store the route. Selected POIs are included before the 50-POI response limit.")
+            .ProducesValidationProblem()
+            .ProducesProblem(502)
+            .ProducesProblem(503);
         return app;
     }
 }

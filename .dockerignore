@@ -6,6 +6,5 @@
 .git/
 data/
 tests/
-tools/
 TestResults/
 .env

@@ -1,0 +1,72 @@
+@page "/registrace"
+@inject AuthService Auth
+@inject AuthenticationStateProvider AuthState
+@inject NavigationManager Nav
+
+<PageTitle>Výletník – registrace</PageTitle>
+
+<div class="auth-page">
+    <section class="card auth-card">
+        <span class="tag">Nový účet</span>
+        <h1>Registrace</h1>
+        <p class="muted">Po registraci vás rovnou přihlásíme.</p>
+
+        <EditForm Model="form" OnValidSubmit="SubmitAsync" FormName="register">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation-summary" />
+
+            <label for="register-email">E-mail</label>
+            <InputText id="register-email" type="email" autocomplete="email" @bind-Value="form.Email" />
+
+            <label for="register-password">Heslo</label>
+            <InputText id="register-password" type="password" autocomplete="new-password" @bind-Value="form.Password" />
+            <p class="field-help">Minimálně 6 znaků, velké a malé písmeno, číslice a speciální znak.</p>
+
+            <label for="register-confirm">Heslo znovu</label>
+            <InputText id="register-confirm" type="password" autocomplete="new-password" @bind-Value="form.ConfirmPassword" />
+
+            @if (error is not null)
+            {
+                <p class="alert" role="alert">@error</p>
+            }
+
+            <button type="submit" class="btn btn-primary" disabled="@submitting">
+                @(submitting ? "Vytvářím účet…" : "Vytvořit účet")
+            </button>
+        </EditForm>
+
+        <p class="auth-switch">Účet už máte? <a href="@ReturnUrls.Link("prihlaseni", ReturnUrl)">Přihlaste se</a>.</p>
+    </section>
+</div>
+
+@code {
+    // Set when registration was reached from a page that needs an account (e.g. saving a planned route);
+    // after the automatic login the user returns there instead of the home page and nothing is lost.
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    private readonly RegisterForm form = new();
+    private bool submitting;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if ((await AuthState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true)
+            Nav.NavigateTo(ReturnUrls.Safe(ReturnUrl));
+    }
+
+    private async Task SubmitAsync()
+    {
+        submitting = true;
+        try
+        {
+            error = null;
+            var result = await Auth.RegisterAsync(form.Email.Trim(), form.Password);
+            if (result.Succeeded) Nav.NavigateTo(ReturnUrls.Safe(ReturnUrl));
+            else error = result.Error;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+}

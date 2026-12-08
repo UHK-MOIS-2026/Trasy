@@ -6,6 +6,99 @@
     "version": "v1"
   },
   "paths": {
+    "/api/ai/command": {
+      "post": {
+        "tags": [
+          "AI commands"
+        ],
+        "summary": "Apply one contextual route command through validated MCP tools",
+        "description": "Selection and public search are anonymous. Writes require the caller's current authentication and target only the supplied route context. The model cannot choose identities, route IDs, geometry or server URLs. Deletion returns an expiring actor-bound confirmation token without deleting.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCommandResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/command/confirm": {
+      "post": {
+        "tags": [
+          "AI commands"
+        ],
+        "summary": "Confirm deletion with the signed token returned by an AI command",
+        "description": "Does not call the model. Confirmation expires after two minutes and belongs to the authenticated caller and exact route.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiCommandConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiCommandResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/plan": {
+      "post": {
+        "tags": [
+          "AI planning"
+        ],
+        "summary": "Plan a trip from Czech text using a local LLM and MCP",
+        "description": "Hiking only. Prompt up to 2000 characters; distance must be explicit. Hiking activity is automatic. An optional start coordinate from the map is authoritative. If start is null, the model extracts a start place name from the prompt and the server resolves it through geocoding. Missing, unfound or ambiguous places require clarification. Alternative count comes only from the form. NeedsClarification never includes route candidates.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiPlanResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/register": {
       "post": {
         "tags": [
@@ -381,6 +474,68 @@
         }
       }
     },
+    "/api/places/search": {
+      "get": {
+        "tags": [
+          "Places"
+        ],
+        "summary": "Search a start place or address (explicit searches only; no autocomplete)",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaceSearchResult"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/planning/generate": {
       "post": {
         "tags": [
@@ -408,6 +563,67 @@
                   "items": {
                     "$ref": "#/components/schemas/RouteCandidateDto"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/planning/recalculate": {
+      "post": {
+        "tags": [
+          "Route planning"
+        ],
+        "summary": "Recalculate a closed hiking loop through selected nearby POIs",
+        "description": "Original closed GeoJSON geometry (up to 20000 points, at most 300 km), 1–10 unique stopIds within 500 m of that geometry, target distanceKm 1–200 and optional preferences. Preserves approximate loop shape with intermediate anchors. Visits stops in original traversal order; ORS snaps to paths within 100 m. Requires ORS; no synthetic fallback. Does not store the route. Selected POIs are included before the 50-POI response limit.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecalculateRouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecalculateRouteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -852,8 +1068,172 @@
       },
       "ActivityType": {
         "enum": [
-          "Hiking",
-          "Cycling"
+          "Hiking"
+        ],
+        "type": "string"
+      },
+      "AiCommandAction": {
+        "enum": [
+          "SelectRoute",
+          "SaveRoute",
+          "AddFavorite",
+          "RemoveFavorite",
+          "RateRoute",
+          "RemoveRating",
+          "RenameRoute",
+          "PublishRoute",
+          "UnpublishRoute",
+          "SearchRoutes",
+          "DeleteRoute"
+        ],
+        "type": "string"
+      },
+      "AiCommandConfirmRequest": {
+        "type": "object",
+        "properties": {
+          "confirmationToken": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "AiCommandContext": {
+        "type": "object",
+        "properties": {
+          "candidateCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "selectedIndex": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "currentRoute": {
+            "$ref": "#/components/schemas/SaveRouteRequest"
+          },
+          "savedRouteId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "start": {
+            "$ref": "#/components/schemas/GeoPoint"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AiCommandRequest": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "nullable": true
+          },
+          "context": {
+            "$ref": "#/components/schemas/AiCommandContext"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AiCommandResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/AiCommandStatus"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "action": {
+            "$ref": "#/components/schemas/AiCommandAction"
+          },
+          "selectedIndex": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "savedRouteId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "route": {
+            "$ref": "#/components/schemas/RouteDetailDto"
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteSummaryDto"
+            },
+            "nullable": true
+          },
+          "confirmationToken": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "AiCommandStatus": {
+        "enum": [
+          "Completed",
+          "NeedsClarification",
+          "RequiresLogin",
+          "RequiresConfirmation"
+        ],
+        "type": "string"
+      },
+      "AiPlanRequest": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "nullable": true
+          },
+          "start": {
+            "$ref": "#/components/schemas/GeoPoint"
+          },
+          "alternatives": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AiPlanResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/AiPlanStatus"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/GenerateRoutesRequest"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteCandidateDto"
+            },
+            "nullable": true
+          },
+          "resolvedStartName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "AiPlanStatus": {
+        "enum": [
+          "Ready",
+          "NeedsClarification"
         ],
         "type": "string"
       },
@@ -1052,6 +1432,51 @@
         },
         "additionalProperties": false
       },
+      "PlaceSearchResult": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "lat": {
+            "type": "number",
+            "format": "double"
+          },
+          "lon": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "instance": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": { }
+      },
       "PublicRouteSort": {
         "enum": [
           "Rating",
@@ -1066,6 +1491,51 @@
           "value": {
             "type": "integer",
             "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecalculateRouteRequest": {
+        "type": "object",
+        "properties": {
+          "geometry": {
+            "$ref": "#/components/schemas/GeoJsonLineString"
+          },
+          "stopIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "nullable": true
+          },
+          "distanceKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "preferences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecalculateRouteResponse": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "$ref": "#/components/schemas/RouteCandidateDto"
+          },
+          "orderedStopIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false

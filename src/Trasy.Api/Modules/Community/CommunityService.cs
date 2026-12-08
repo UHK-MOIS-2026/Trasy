@@ -11,16 +11,16 @@ public sealed class CommunityService(AppDbContext db)
     public async Task RateAsync(Guid userId, Guid routeId, int value, CancellationToken ct)
     {
         if (value is < Rating.MinValue or > Rating.MaxValue)
-            ValidationErrors.Throw("value", $"Rating must be between {Rating.MinValue} and {Rating.MaxValue}.");
+            ValidationErrors.Throw("value", $"Hodnocení musí být od {Rating.MinValue} do {Rating.MaxValue}.");
 
         var route = await db.Routes.AsNoTracking()
             .Where(r => r.Id == routeId)
             .VisibleTo(userId)
             .Select(r => new { r.OwnerId, r.IsPublic })
             .FirstOrDefaultAsync(ct)
-            ?? throw new NotFoundException($"Route {routeId} was not found.");
-        if (!route.IsPublic) ValidationErrors.Throw("routeId", "Only public routes can be rated.");
-        if (route.OwnerId == userId) ValidationErrors.Throw("routeId", "You cannot rate your own route.");
+            ?? throw new NotFoundException("Trasa nebyla nalezena.");
+        if (!route.IsPublic) ValidationErrors.Throw("routeId", "Hodnotit lze jen veřejné trasy.");
+        if (route.OwnerId == userId) ValidationErrors.Throw("routeId", "Vlastní trasu nelze hodnotit.");
 
         var rating = await db.Ratings.FindAsync([userId, routeId], ct);
         if (rating is null)
@@ -42,7 +42,7 @@ public sealed class CommunityService(AppDbContext db)
     public async Task AddFavoriteAsync(Guid userId, Guid routeId, CancellationToken ct)
     {
         var visible = await db.Routes.Where(r => r.Id == routeId).VisibleTo(userId).AnyAsync(ct);
-        if (!visible) throw new NotFoundException($"Route {routeId} was not found.");
+        if (!visible) throw new NotFoundException("Trasa nebyla nalezena.");
 
         if (await db.Favorites.AnyAsync(f => f.UserId == userId && f.RouteId == routeId, ct)) return;
         db.Favorites.Add(new Favorite { UserId = userId, RouteId = routeId });

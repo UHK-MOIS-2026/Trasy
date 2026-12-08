@@ -5,6 +5,7 @@ using Trasy.Api.Modules.Community;
 using Trasy.Api.Modules.Identity;
 using Trasy.Api.Modules.Places;
 using Trasy.Api.Modules.RoutePlanning;
+using Trasy.Api.Modules.Ai;
 using Trasy.Api.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,14 +15,16 @@ builder.Services
     .AddIdentityModule()
     .AddPlacesModule()
     .AddCommunityModule()
-    .AddRoutePlanningModule(builder.Configuration);
+    .AddRoutePlanningModule(builder.Configuration)
+    .AddAiModule(builder.Configuration);
 
 builder.Services
     .AddFrontendCors(builder.Configuration)
-    .AddPersistentDataProtection(builder.Configuration);
+    .AddPersistentDataProtection(builder.Configuration)
+    .AddProductionSecurity(builder.Configuration, builder.Environment);
 
 builder.Services.AddExceptionHandler<AppExceptionHandler>();
-builder.Services.AddProblemDetails();
+builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = ProblemTitles.UseCzechTitle);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 // Swashbuckle reads the MVC JSON options when generating schemas, so enums must be strings there too.
 builder.Services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(o =>
@@ -30,6 +33,8 @@ builder.Services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(o =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
 {
+    o.OperationFilter<IdentityConfirmationResponseFilter>();
+    o.OperationFilter<PublicRouteQueryDefaultsFilter>();
     o.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "Trasy API",
@@ -66,6 +71,9 @@ if (app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment(
     app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 }
 
+if (app.Environment.IsProduction()) app.UseRateLimiter();
+
+app.UseMcpSharedSecret();
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -76,6 +84,8 @@ app.MapHealthChecks("/health");
 app.MapIdentityEndpoints();
 app.MapCommunityEndpoints();
 app.MapRoutePlanningEndpoints();
+app.MapAiEndpoints();
+app.MapPlacesEndpoints();
 
 app.Run();
 

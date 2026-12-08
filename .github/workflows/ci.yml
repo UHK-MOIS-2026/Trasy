@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Do not cancel a run after Render has accepted its deploy; the latest queued
+  # push will run next. PR runs remain cancellable.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  linux-verify:
+    name: Linux / full verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up .NET from global.json
+        timeout-minutes: 7
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Show .NET SDK and runtime versions
+        timeout-minutes: 2
+        run: dotnet --info
+      - name: Test migration diagnostics
+        timeout-minutes: 2
+        run: python3 -m unittest discover -s tests -p test_migration_diagnostics.py
+      - name: Test Cloudflare Worker routing
+        timeout-minutes: 2
+        run: node --test tests/cloudflare/proxy.test.mjs
+      # Includes Docker checks, all projects, all tests and OpenAPI freshness.
+      # Testcontainers creates its own database; the application is not started.
+      - name: Verify solution and full test suite
+        timeout-minutes: 16
+        shell: bash
+        env:
+          OPENAPI_FAILURE_OUTPUT: ${{ runner.temp }}/trasy-openapi-diagnostic/openapi.json
+        run: ./verify.sh
+      - name: Check for OpenAPI mismatch document
+        timeout-minutes: 2
+        id: openapi-diagnostic
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/trasy-openapi-diagnostic/openapi.json" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload generated OpenAPI document
+        timeout-minutes: 3
+        if: failure() && steps.openapi-diagnostic.outputs.available == 'true'
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: linux-generated-openapi
+          path: ${{ runner.temp }}/trasy-openapi-diagnostic/openapi.json
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-build-unit:
+    name: Windows / build and unit tests (no Docker)
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up .NET from global.json
+        timeout-minutes: 7
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Show .NET SDK and runtime versions
+        timeout-minutes: 2
+        run: dotnet --info
+      - name: Build all projects
+        timeout-minutes: 15
+        shell: pwsh
+        run: dotnet build Trasy.sln --configuration Debug --nologo --disable-build-servers -p:UseSharedCompilation=false
+      # Database/MCP/API integration and the OpenAPI check run in linux-verify.
+      - name: Run unit tests without Docker
+        timeout-minutes: 10
+        shell: pwsh
+        run: dotnet test tests/Trasy.Tests/Trasy.Tests.csproj --configuration Debug --no-build --no-restore --nologo --filter "FullyQualifiedName~Trasy.Tests.Unit"
+
+  deploy-production:
+    name: Deploy verified dev commit
+    needs: [linux-verify, windows-build-unit]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && vars.ENABLE_PRODUCTION_DEPLOY == 'true'
+    uses: ./.github/workflows/deploy.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      SUPABASE_MIGRATION_CONNECTION: ${{ secrets.SUPABASE_MIGRATION_CONNECTION }}
+      SUPABASE_MIGRATION_PASSWORD: ${{ secrets.SUPABASE_MIGRATION_PASSWORD }}
+      MIGRATION_DIAGNOSTIC_PASSPHRASE: ${{ secrets.MIGRATION_DIAGNOSTIC_PASSPHRASE }}

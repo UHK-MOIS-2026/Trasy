@@ -1,0 +1,74 @@
+@page "/oblibene"
+@implements IDisposable
+@inject RouteApi Api
+
+<PageTitle>Výletník – oblíbené trasy</PageTitle>
+
+<div class="page-narrow">
+    <h1>Oblíbené trasy</h1>
+    @if (loading)
+    {
+        <p role="status">Načítám oblíbené trasy…</p>
+    }
+    else if (message is not null)
+    {
+        <div class="card">
+            <p role="alert">@message</p>
+            @if (needsLogin)
+            {
+                <a class="btn btn-primary" href="prihlaseni?returnUrl=oblibene">Přihlásit se</a>
+            }
+            else
+            {
+                <button type="button" class="btn btn-outline" @onclick="LoadAsync">Zkusit znovu</button>
+            }
+        </div>
+    }
+    else if (routes is { Count: 0 })
+    {
+        <p>Zatím nemáte oblíbené trasy. Přidejte si je v detailu veřejné trasy.</p>
+        <a class="btn btn-primary" href="komunita">Prozkoumat komunitní trasy</a>
+    }
+    else if (routes is not null)
+    {
+        <RouteList Routes="routes" />
+    }
+</div>
+
+@code {
+    private bool loading, needsLogin, disposed;
+    private string? message;
+    private List<RouteSummaryDto>? routes;
+    private readonly CancellationTokenSource lifetime = new();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (loading) return;
+        loading = true;
+        message = null;
+        needsLogin = false;
+        try
+        {
+            routes = await Api.GetAsync<List<RouteSummaryDto>>("api/favorites", lifetime.Token);
+        }
+        catch (RouteApiException e)
+        {
+            if (!disposed)
+            {
+                needsLogin = e.StatusCode == System.Net.HttpStatusCode.Unauthorized;
+                message = needsLogin ? "Oblíbené trasy uvidíte po přihlášení." : e.Message;
+            }
+        }
+        catch (OperationCanceledException) { }
+        finally { loading = false; }
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

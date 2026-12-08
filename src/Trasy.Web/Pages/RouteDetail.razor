@@ -1,0 +1,201 @@
+@page "/trasy/{Id:guid}"
+@implements IDisposable
+@inject RouteApi Api
+@inject PlanState Plan
+@inject AuthStateProvider Auth
+@inject NavigationManager Nav
+
+<PageTitle>@(route?.Name ?? "Detail trasy") – Výletník</PageTitle>
+
+<div class="page-narrow route-detail">
+    <nav class="actions" aria-label="Trasy">
+        <a href="ulozene">Moje trasy</a><a href="komunita">Trasy v okolí</a><a href="oblibene">Oblíbené</a>
+    </nav>
+    @if (loading) { <p role="status">Načítám trasu…</p> }
+    @if (error is not null) { <p class="alert" role="alert">@error</p> }
+    @if (needsLogin) { <a class="btn btn-primary" href="@LoginUrl">Přihlásit se</a> }
+    @if (!loading)
+    {
+        <button type="button" class="btn btn-outline" disabled="@(busy || aiBusy)" @onclick="LoadAsync">Načíst znovu</button>
+    }
+    @if (route is { } r && !loading)
+    {
+        <h1>@r.Name</h1>
+        <p class="route-description">@r.Description</p>
+        <ul class="stats">
+            <li>⇄ @Format.Km(r.DistanceMeters)</li><li>◷ @Format.Duration(r.DurationSeconds)</li>
+            @if (r.ElevationGainMeters is { } elevation) { <li>Stoupání @elevation.ToString("0") m</li> }
+            <li>@(r.IsPublic ? "Veřejná" : "Soukromá")</li><li>Autor: @(r.OwnerName ?? "Uživatel")</li>
+            <li>Hodnocení: @(r.AverageRating?.ToString("0.0") ?? "–") / 5 (@r.RatingCount)</li>
+        </ul>
+        <LeafletMap Class="detail-map" Scene="scene" />
+        <AiCommandPanel SavedRoute="r" Disabled="busy" OnCompleted="AiCompleted" OnBusyChanged="AiBusyChanged" />
+        <h2>Místa u trasy</h2>
+        <p>Zobrazeno @(r.Pois?.Count ?? 0) z @r.PoiCount míst.</p>
+        @if (r.Pois is { Count: > 0 })
+        {
+            <ul class="stop-list">
+                @foreach (var poi in r.Pois) { <li>@poi.Name · @PlanState.CategoryLabel(poi.Category) · @poi.DistanceFromRouteMeters.ToString("0") m od trasy</li> }
+            </ul>
+        }
+        @if (notice is not null) { <p role="status">@notice</p> }
+        @if (isOwner && authenticated)
+        {
+            <section class="card">
+                <h2>Správa trasy</h2>
+                <form @onsubmit="SaveAsync" @onsubmit:preventDefault>
+                    <fieldset disabled="@(busy || aiBusy)">
+                        <label for="route-name">Název</label>
+                        <input id="route-name" @bind="name" required maxlength="200" />
+                        <label for="route-description">Popis</label>
+                        <textarea id="route-description" @bind="description" maxlength="4000" rows="4"></textarea>
+                        <label><input type="checkbox" @bind="isPublic" /> Zveřejnit trasu</label>
+                        <p class="muted small">Veřejnou trasu uvidí ostatní. Po zneveřejnění zmizí z jejich oblíbených.</p>
+                        <button class="btn btn-primary" type="submit">@(busy ? "Ukládám…" : "Uložit změny")</button>
+                    </fieldset>
+                </form>
+                @if (!confirmDelete)
+                {
+                    <button type="button" class="btn btn-outline" disabled="@(busy || aiBusy)" @onclick="() => confirmDelete = true">Smazat trasu</button>
+                }
+                else
+                {
+                    <div class="alert" role="alert">
+                        <p>Opravdu chcete smazat trasu „@r.Name“? Smazání nelze vrátit.</p>
+                        <button type="button" class="btn btn-primary" disabled="@(busy || aiBusy)" @onclick="DeleteAsync">Ano, smazat</button>
+                        <button type="button" class="btn btn-outline" disabled="@(busy || aiBusy)" @onclick="() => confirmDelete = false">Zrušit</button>
+                    </div>
+                }
+            </section>
+        }
+        @if (authenticated)
+        {
+            <section class="card">
+                <h2>Oblíbené</h2>
+                <button type="button" class="btn btn-outline" disabled="@(busy || aiBusy)" @onclick="FavoriteAsync">@(r.IsFavorite ? "Odebrat z oblíbených" : "Přidat do oblíbených")</button>
+                @if (r.IsPublic && !isOwner)
+                {
+                    <h2>Moje hodnocení</h2>
+                    <label for="route-rating">Počet hvězdiček</label>
+                    <select id="route-rating" @bind="rating" disabled="@(busy || aiBusy)">
+                        @for (var i = 1; i <= 5; i++) { <option value="@i">@i / 5</option> }
+                    </select>
+                    <button type="button" class="btn btn-primary" disabled="@(busy || aiBusy)" @onclick="RateAsync">@(r.MyRating is null ? "Ohodnotit" : "Změnit hodnocení")</button>
+                    @if (r.MyRating is not null)
+                    {
+                        <p>Vaše hodnocení: @r.MyRating / 5</p>
+                        <button type="button" class="btn btn-outline" disabled="@(busy || aiBusy)" @onclick="RemoveRatingAsync">Zrušit hodnocení</button>
+                    }
+                }
+            </section>
+        }
+        else if (!needsLogin)
+        {
+            <p><a href="@LoginUrl">Přihlaste se</a> pro správu vlastní trasy, oblíbené a hodnocení.</p>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private RouteDetailDto? route;
+    private MapScene? scene;
+    private string name = "", description = "";
+    private string? error, notice;
+    private bool loading, busy, needsLogin, authenticated, isOwner, isPublic, confirmDelete;
+    private bool aiBusy;
+    private void AiBusyChanged(bool value) => aiBusy = value;
+    private void AiCompleted(AiCommandResponse response)
+    {
+        if (response.Status == "RequiresLogin") { authenticated = false; needsLogin = true; return; }
+        if (response.Status != "Completed") return;
+        if (response.Action == "DeleteRoute") { Plan.ForgetSavedRoute(Id); Nav.NavigateTo("ulozene"); return; }
+        if (response.Route is { } updated && updated.Id == Id)
+        {
+            SetRoute(updated, resetDraft: false);
+            if (response.Action == "RenameRoute") name = updated.Name ?? "";
+            if (response.Action is "PublishRoute" or "UnpublishRoute") isPublic = updated.IsPublic;
+            confirmDelete = false;
+        }
+    }
+    private int rating = 5;
+    private CancellationTokenSource? pending;
+    private string LoginUrl => $"prihlaseni?returnUrl={Uri.EscapeDataString($"trasy/{Id}")}";
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        pending?.Cancel(); pending?.Dispose();
+        pending = new();
+        var ct = pending.Token;
+        route = null; scene = null; error = notice = null; needsLogin = false;
+        confirmDelete = false; loading = true;
+        try
+        {
+            var user = (await Auth.GetAuthenticationStateAsync()).User;
+            ct.ThrowIfCancellationRequested();
+            var loaded = await Api.GetAsync<RouteDetailDto>($"api/routes/{Id}", ct);
+            ct.ThrowIfCancellationRequested();
+            authenticated = user.Identity?.IsAuthenticated == true;
+            isOwner = Guid.TryParse(user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var userId) && userId == loaded.OwnerId;
+            SetRoute(loaded);
+        }
+        catch (RouteApiException e) { if (!ct.IsCancellationRequested) ShowError(e); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { if (!ct.IsCancellationRequested) loading = false; }
+    }
+
+    private void SetRoute(RouteDetailDto loaded, bool resetDraft = true)
+    {
+        route = loaded;
+        if (resetDraft)
+        {
+            name = loaded.Name ?? ""; description = loaded.Description ?? "";
+            isPublic = loaded.IsPublic;
+        }
+        rating = loaded.MyRating ?? 5;
+        scene = new(loaded.Start,
+            [new MapRoute(0, loaded.Geometry.Coordinates ?? [], Format.RouteColor(0), true)],
+            (loaded.Pois ?? []).Select(p => MapScenes.Poi(p, false)).ToList());
+    }
+
+    private void ShowError(RouteApiException e)
+    {
+        error = e.Message;
+        needsLogin = e.StatusCode == System.Net.HttpStatusCode.Unauthorized;
+        if (needsLogin) authenticated = false;
+        if (e.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Forbidden) { route = null; scene = null; }
+    }
+
+    private async Task MutateAsync(HttpMethod method, string suffix, object? body, string success, bool delete = false)
+    {
+        if (busy || aiBusy || route is null || pending is null) return;
+        var routeId = Id;
+        var ct = pending.Token;
+        busy = true; error = notice = null;
+        try
+        {
+            await Api.SendAsync(method, $"api/routes/{routeId}{suffix}", body, ct);
+            ct.ThrowIfCancellationRequested();
+            if (delete) { Plan.ForgetSavedRoute(routeId); Nav.NavigateTo("ulozene"); return; }
+            // Read authoritative state after a successful mutation, including aggregated ratings.
+            var refreshed = await Api.GetAsync<RouteDetailDto>($"api/routes/{routeId}", ct);
+            ct.ThrowIfCancellationRequested();
+            SetRoute(refreshed, resetDraft: suffix.Length == 0);
+            notice = success; confirmDelete = false;
+        }
+        catch (RouteApiException e) { if (!ct.IsCancellationRequested) ShowError(e); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { busy = false; }
+    }
+
+    private Task SaveAsync() => string.IsNullOrWhiteSpace(name) ? InvalidName() :
+        MutateAsync(HttpMethod.Patch, "", new UpdateRouteRequest(name.Trim(), description, isPublic), "Změny byly uloženy.");
+    private Task InvalidName() { error = "Vyplňte název trasy."; return Task.CompletedTask; }
+    private Task DeleteAsync() => confirmDelete ? MutateAsync(HttpMethod.Delete, "", null, "", delete: true) : Task.CompletedTask;
+    private Task FavoriteAsync() => MutateAsync(route!.IsFavorite ? HttpMethod.Delete : HttpMethod.Put, "/favorite", null, "Oblíbené byly aktualizovány.");
+    private Task RateAsync() => MutateAsync(HttpMethod.Put, "/rating", new RateRouteRequest(rating), "Hodnocení bylo uloženo.");
+    private Task RemoveRatingAsync() => MutateAsync(HttpMethod.Delete, "/rating", null, "Hodnocení bylo zrušeno.");
+    public void Dispose() { pending?.Cancel(); pending?.Dispose(); }
+}

@@ -8,7 +8,6 @@ Aplikace bude sloužit k plánování pěších výletů. Na rozdíl od klasick�
 
 - výchozí místo,
 - požadovanou délku trasy,
-- druh aktivity,
 - případně preferované typy míst.
 
 Systém následně vytvoří několik vhodných tras v okolí, zobrazí je na mapě a doplní informace o zajímavých místech na trase.
@@ -300,14 +299,14 @@ Tím AI skutečně **ovládá aplikaci**, nikoli pouze odpovídá v chatbotu.
 
 Uživatel:
 
-> Najdi mi nejlépe hodnocenou cyklotrasu kolem Hradce do 40 km.
+> Najdi mi nejlépe hodnocený pěší okruh kolem Hradce do 15 km.
 
 AI převede požadavek na parametry:
 
 ```text
-activity = cycling
+activity = hiking
 location = Hradec Králové
-maxDistance = 40 km
+maxDistance = 15 km
 sort = rating
 ```
 
@@ -422,7 +421,6 @@ OpenStreetMap bude hlavním zdrojem geografických dat:
 
 - silnice,
 - cesty,
-- cyklostezky,
 - pěší cesty,
 - budovy,
 - řeky,
@@ -513,11 +511,15 @@ Frontend bude vytvořen jako:
 
 **Blazor WebAssembly**
 
-Mapová část může být implementována pomocí:
+Mapová část bude implementována pomocí:
 
-**MapLibre GL JS**
+**Leaflet**
 
 přes JavaScript interoperability.
+
+Leaflet je knihovna pro interaktivní 2D mapy. Umožní zobrazit rastrové mapové dlaždice, vykreslit alternativní trasy a přidat značky zajímavých míst (POI). Pro tento rozsah aplikace nabízí jednoduché propojení s Blazorem bez potřeby WebGL nebo 3D map.
+
+Pro vývoj a demo použijeme rastrové dlaždice OpenStreetMap. Na mapě musí být vždy viditelná atribuce „© OpenStreetMap contributors“; pro reálný provoz zvolíme poskytovatele dlaždic podle podmínek a očekávané zátěže.
 
 Komunikace:
 
@@ -526,10 +528,10 @@ Blazor WASM
       ↓
 JS interop
       ↓
-MapLibre
+Leaflet
 ```
 
-Backend vrátí geometrii trasy například ve formátu GeoJSON:
+Backend vrátí geometrii trasy ve formátu GeoJSON LineString, který Leaflet vykreslí pomocí `L.geoJSON()`:
 
 ```text
 API
@@ -538,7 +540,7 @@ GeoJSON
  ↓
 Blazor
  ↓
-MapLibre
+Leaflet
  ↓
 vykreslení trasy
 ```
@@ -624,7 +626,7 @@ Jeden uživatel tedy může mít pro jednu trasu pouze jedno aktuální hodnocen
 |---|---|
 | Frontend | Blazor WebAssembly |
 | UI | Razor Components |
-| Mapa | MapLibre GL JS |
+| Mapa | Leaflet (rastrové dlaždice OpenStreetMap) |
 | FE ↔ BE | REST API / JSON |
 | Backend | ASP.NET Core |
 | Jazyk | C# / .NET |
@@ -701,7 +703,7 @@ flowchart TB
     U[Uživatel]
 
     FE[Blazor WebAssembly]
-    MAP[MapLibre GL JS]
+    MAP[Leaflet]
 
     API[ASP.NET Core REST API]
 
@@ -919,7 +921,7 @@ RoutePlanning module
               Blazor
                  │
                  ▼
-             MapLibre
+             Leaflet
                  │
                  ▼
                 MAP

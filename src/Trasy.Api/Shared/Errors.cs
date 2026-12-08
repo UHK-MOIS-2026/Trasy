@@ -14,7 +14,7 @@ public sealed class ExternalServiceException(string message, bool isTransient = 
 }
 
 public sealed class DomainValidationException(IDictionary<string, string[]> errors)
-    : Exception("One or more validation errors occurred.")
+    : Exception("Zadání obsahuje chyby.")
 {
     public IDictionary<string, string[]> Errors { get; } = errors;
 }

@@ -1,6 +1,8 @@
 @page "/zastavky"
+@implements IDisposable
 @inject PlanState State
 @inject NavigationManager Nav
+@inject IHttpClientFactory HttpFactory
 
 <PageTitle>Výletník – co chci vidět</PageTitle>
 
@@ -10,81 +12,192 @@
         <aside class="panel">
             <a href="navrhy" class="back-link">← Zpět na návrhy</a>
             <div class="card route-card active">
-                <header>
-                    <TrailMark Color="@Format.RouteColor(State.SelectedIndex)" />
-                    <h3>@Format.Letter(State.SelectedIndex) · @Format.RouteTitle(route)</h3>
-                </header>
+                <header><TrailMark Color="@Format.RouteColor(State.SelectedIndex)" /><h3>@Format.Letter(State.SelectedIndex) · @Format.RouteTitle(route)</h3></header>
                 <ul class="stats">
-                    <li>⇄ @Format.Km(route.DistanceMeters)</li>
-                    <li>◷ @Format.Duration(route.DurationSeconds)</li>
-                    <li>↻ Okruh</li>
+                    <li>@Format.Activity(route.ActivityType)</li><li>⇄ @Format.Km(route.DistanceMeters)</li>
+                    <li>◷ @Format.Duration(route.DurationSeconds)</li><li>↻ Okruh</li>
+                    @if (route.ElevationGainMeters is { } gain) { <li>⛰ ↑@gain.ToString("0") m</li> }
                 </ul>
             </div>
-
-            <h2 class="panel-title">Co chci po cestě vidět <small>@State.ChosenStops.Count z @Pois.Count vybráno</small></h2>
-            <p class="wire-note">
-                ✎ Zastávky zatím tvar trasy nemění – jsou to místa u okruhu, která si chcete projít.
-                Přepočet trasy přes zastávky API zatím neumí.
-            </p>
-
-            @if (Pois.Count == 0)
+            <h2 class="panel-title">Co chci po cestě vidět <small>@State.ChosenStops.Count / @MaxStops vybráno</small></h2>
+            <p class="muted small">Vyberte nejvýše @MaxStops zastávek a potvrďte přepočet. Zachováme přibližný tvar okruhu a pořadí míst podél původní trasy; délka a čas se mohou změnit. Trasa vede po dostupné pěší cestě nejvýše 100 m od bodu zastávky.</p>
+            @if (State.HasPendingStops)
             {
-                <p class="muted">U této trasy nejsou v datech žádná zajímavá místa.</p>
+                <p role="status">@(State.ChosenStops.Count == 0
+                    ? "Nemáte vybranou žádnou zastávku. Pokračovat můžete s původním okruhem."
+                    : "Výběr zastávek se změnil. Mapa a údaje zatím ukazují poslední potvrzenou trasu; před pokračováním ji přepočítejte.")</p>
             }
-            <ul class="stop-list">
-                @foreach (var poi in Pois)
-                {
-                    var chosen = State.ChosenStops.Contains(poi.Id);
-                    <li class="@(chosen ? "chosen" : null)">
-                        <label>
-                            <input type="checkbox" checked="@chosen" @onchange="() => Toggle(poi.Id)" />
-                            <span class="stop-name">@(poi.Name ?? "Bez názvu")</span>
-                            <span class="chip">@PlanState.CategoryLabel(poi.Category)</span>
-                            <span class="muted small">@poi.DistanceFromRouteMeters.ToString("0") m od trasy</span>
-                        </label>
-                    </li>
-                }
-            </ul>
-
+            @if (message is not null) { <p role="status">@message</p> }
+            @if (error is not null) { <p class="alert" role="alert">@error</p> }
+            @if (Pois.Count == 0) { <p class="muted">U této trasy nejsou v datech žádná zajímavá místa.</p> }
+            <fieldset disabled="@busy" class="stop-selection">
+                <legend class="eyebrow">Místa u původního okruhu</legend>
+                <ul class="stop-list">
+                    @foreach (var poi in Pois)
+                    {
+                        var chosen = State.ChosenStops.Contains(poi.Id);
+                        <li class="@(chosen ? "chosen" : null)" @key="poi.Id">
+                            <label>
+                                <input type="checkbox" checked="@chosen" disabled="@(!chosen && State.ChosenStops.Count >= MaxStops)" @onchange="() => Toggle(poi.Id)"
+                                       @ref="checkboxes[poi.Id]" />
+                                <span class="stop-name">@(poi.Name ?? "Bez názvu")</span>
+                                <span class="chip">@PlanState.CategoryLabel(poi.Category)</span>
+                                <span class="muted small">@poi.DistanceFromRouteMeters.ToString("0") m od původní trasy</span>
+                            </label>
+                        </li>
+                    }
+                </ul>
+            </fieldset>
             <div class="panel-actions">
-                <button type="button" class="btn btn-primary" @onclick='() => Nav.NavigateTo("mapa")'>Zobrazit trasu na mapě →</button>
+                @if (State.HasPendingStops)
+                {
+                    <button type="button" class="btn btn-primary" disabled="@busy" @onclick="RecalculateAsync">@(busy ? "Přepočítávám…" : State.ChosenStops.Count == 0 ? "Obnovit původní okruh" : "Přepočítat trasu přes zastávky")</button>
+                }
+                <button type="button" class="btn btn-outline" disabled="@(busy || !CanShowOnMap)" @onclick="ShowOnMap">Zobrazit trasu na mapě →</button>
+                @if (busy) { <button type="button" class="btn btn-outline" @onclick="Cancel">Zrušit přepočet</button> }
+                else if (State.HasPendingStops || State.HasRecalculatedRoute)
+                {
+                    <button type="button" class="btn btn-outline" @onclick="Restore">Obnovit původní okruh a zrušit výběr</button>
+                }
             </div>
         </aside>
-
-        <section class="map-pane">
-            <LeafletMap Class="map-fill" Scene="scene" />
-        </section>
+        <section class="map-pane"><LeafletMap Class="map-fill" Scene="scene" OnPoiClick="ToggleFromMap" /></section>
     </div>
 }
 
 @code {
+    private const int MaxStops = 10;
     private MapScene? scene;
-
-    private List<RoutePoiDto> Pois => State.Selected?.Pois ?? [];
+    private bool busy, disposed;
+    private string? error, message;
+    private CancellationTokenSource? request;
+    private List<RoutePoiDto> Pois => State.OriginalRoute?.Pois ?? [];
 
     protected override void OnInitialized()
     {
-        if (State.Selected is null)
-        {
-            Nav.NavigateTo("");
-            return;
-        }
-        BuildScene(fit: true);
+        if (State.Selected is null) { Nav.NavigateTo(""); return; }
+        BuildScene(true);
     }
 
     private void Toggle(Guid id)
     {
-        if (!State.ChosenStops.Remove(id)) State.ChosenStops.Add(id);
-        BuildScene(fit: false);
+        if (busy) return;
+        if (!State.ChosenStops.Remove(id) && State.ChosenStops.Count < MaxStops) State.ChosenStops.Add(id);
+        message = error = null;
+        BuildScene(false);
+    }
+
+    private readonly Dictionary<Guid, ElementReference> checkboxes = [];
+    private Guid? focusAfterRender;
+
+    // Same rules as the checkboxes; the list disables extra checkboxes, the map has to explain the limit.
+    private void ToggleFromMap(Guid id)
+    {
+        if (busy || !Pois.Any(p => p.Id == id)) return;
+        if (!State.ChosenStops.Contains(id) && State.ChosenStops.Count >= MaxStops)
+        {
+            error = null;
+            message = $"Lze vybrat nejvýše {MaxStops} zastávek. Nejdřív některou odeberte.";
+            return;
+        }
+        Toggle(id);
+        // The matching item may be far down the list; focusing its checkbox scrolls it into view.
+        focusAfterRender = id;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusAfterRender is not { } id) return;
+        focusAfterRender = null;
+        if (!disposed && checkboxes.TryGetValue(id, out var checkbox))
+        {
+            try { await checkbox.FocusAsync(preventScroll: false); }
+            catch (InvalidOperationException) { } // element no longer rendered
+        }
+    }
+
+    // With no stops ticked the user wants the loop as it is; only an unconfirmed non-empty selection blocks the map
+    // (it would otherwise show and save a route that does not pass through the chosen stops).
+    private bool CanShowOnMap => !State.HasPendingStops || State.ChosenStops.Count == 0;
+
+    private void ShowOnMap()
+    {
+        if (busy || !CanShowOnMap) return;
+        // Everything was unticked after a recalculation: continue with the original loop.
+        if (State.HasPendingStops) State.RestoreOriginalRoute();
+        Nav.NavigateTo("mapa");
+    }
+
+    private void Restore()
+    {
+        State.RestoreOriginalRoute(); error = null; message = "Původní okruh byl obnoven.";
+        BuildScene(true);
+    }
+
+    private async Task RecalculateAsync()
+    {
+        if (busy || State.OriginalRoute is not { } original || !State.HasPendingStops) return;
+        if (State.ChosenStops.Count == 0) { Restore(); return; }
+        var stopIds = State.ChosenStops.ToArray();
+        var revision = State.Revision;
+        var selectedIndex = State.SelectedIndex;
+        using var cancellation = new CancellationTokenSource();
+        request = cancellation; busy = true; error = message = null;
+        try
+        {
+            using var client = HttpFactory.CreateClient("Api");
+            client.Timeout = TimeSpan.FromSeconds(60);
+            var parameters = State.EffectiveParameters ?? State.ToRequest();
+            using var response = await client.PostAsJsonAsync("api/planning/recalculate",
+                new RecalculateRouteRequest(original.Geometry, stopIds, parameters.DistanceKm, parameters.Preferences), cancellation.Token);
+            if (!IsCurrent()) return;
+            if (!response.IsSuccessStatusCode)
+            {
+                error = await ReadErrorAsync(response, cancellation.Token);
+                return;
+            }
+            var result = await response.Content.ReadFromJsonAsync<RecalculateRouteResponse>(cancellation.Token);
+            if (!IsCurrent()) return;
+            if (result?.Route?.Geometry?.Coordinates is not { Length: >= 2 } ||
+                result.OrderedStopIds is null || result.OrderedStopIds.Count != stopIds.Length ||
+                !State.ChosenStops.SetEquals(result.OrderedStopIds) ||
+                !double.IsFinite(result.Route.DistanceMeters) || result.Route.DistanceMeters <= 0 ||
+                !double.IsFinite(result.Route.DurationSeconds) || result.Route.DurationSeconds < 0 ||
+                stopIds.Any(id => result.Route.Pois?.Any(p => p.Id == id) != true))
+            { error = "Přepočet vrátil neúplnou odpověď. Původní trasa zůstala zachována."; return; }
+            State.ApplyRecalculation(result.Route, result.OrderedStopIds);
+            message = "Trasa byla přepočítána přes vybrané zastávky. Zkontrolujte novou délku a čas.";
+            BuildScene(true);
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsCurrent()) error = cancellation.IsCancellationRequested ? "Přepočet byl zrušen. Výběr zastávek zůstal zachován." : "Přepočet trval příliš dlouho. Zkuste to znovu.";
+        }
+        catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or InvalidOperationException)
+        { if (IsCurrent()) error = "Přepočet se nepodařil. Původní trasa i výběr zastávek zůstaly zachovány."; }
+        finally { if (ReferenceEquals(request, cancellation)) request = null; if (!disposed) busy = false; }
+
+        bool IsCurrent() => !disposed && State.Revision == revision && State.SelectedIndex == selectedIndex && ReferenceEquals(State.OriginalRoute, original) && State.ChosenStops.SetEquals(stopIds);
+    }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable) return "Přepočet není dostupný. Zkuste to později; původní trasa zůstala zachována.";
+        try
+        {
+            var problem = await response.Content.ReadFromJsonAsync<ApiProblemDetails>(ct);
+            if (problem?.Errors is { Count: > 0 }) return string.Join(" ", problem.Errors.Values.SelectMany(v => v));
+            return problem?.Detail ?? "Vybrané zastávky se nepodařilo propojit. Upravte výběr a zkuste to znovu.";
+        }
+        catch (System.Text.Json.JsonException) { return "Přepočet se nepodařil. Upravte výběr nebo zkuste požadavek znovu."; }
     }
 
     private void BuildScene(bool fit)
     {
-        var route = State.Selected!;
-        scene = new MapScene(
-            State.Start.Point,
-            [MapScenes.Route(route, State.SelectedIndex, active: true)],
-            Pois.Select(p => MapScenes.Poi(p, State.ChosenStops.Contains(p.Id))).ToList(),
-            fit);
+        if (State.Selected is not { } route) return;
+        scene = new(State.PlannedStart.Point, [MapScenes.Route(route, State.SelectedIndex, true)],
+            Pois.Select(p => MapScenes.Poi(p, State.ChosenStops.Contains(p.Id))).ToList(), fit);
     }
+    private void Cancel() => request?.Cancel();
+    public void Dispose() { disposed = true; request?.Cancel(); }
 }

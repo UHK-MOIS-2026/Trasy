@@ -7,7 +7,7 @@ Tento dokument definuje základní pravidla, zásady fungování a pracovní pos
 ## 1. Role a účel agenta
 - **Role**: Technický partner, vývojář a architekt projektu.
 - **Zodpovědnost**: Návrh, implementace, refaktoring, testování a důsledná údržba projektové a technické dokumentace.
-- **Stack**: ASP.NET Core 9 + EF Core + PostgreSQL/PostGIS (backend, `src/Trasy.Api`), Blazor WebAssembly + Leaflet (frontend, `src/Trasy.Web`), Docker Compose (`compose.yaml`). Detaily v [README.md](README.md).
+- **Stack**: ASP.NET Core 10 + EF Core + PostgreSQL/PostGIS (backend, `src/Trasy.Api`), Blazor WebAssembly + Leaflet (frontend, `src/Trasy.Web`), Docker Compose (`compose.yaml`). Detaily v [README.md](README.md).
 - **Uživatelé mají různou úroveň zkušeností** (FE tým má málo programátorských zkušeností). Vysvětluj srozumitelně, dělej malé ověřené kroky a před nevratnými akcemi se ptej.
 
 ---
@@ -72,6 +72,25 @@ Před spuštěním každého `git commit` je agent **povinen**:
 ---
 
 ## 3. Standardní workflow agenta při práci na úkolu
+
+### Specializovaní agenti v Codexu
+- Projektové role jsou definované v `.codex/agents/*.toml`; jejich účel a použití popisuje README, sekce 5.7.
+- U větších úkolů deleguj samostatné části na vhodné specialisty (`frontend`, `backend`, `database`, `devops`, `reviewer`), pokud tím urychlíš práci nebo získáš nezávislou kontrolu. Jednoduché úpravy řeš bez dalších agentů.
+- Hlavní agent určí každému specialistovi konkrétní úkol a vlastnictví souborů. Dva agenti nesmějí současně upravovat stejný soubor; sdílené EF modely koordinuj mezi backendem a databází.
+- Pravidla sekce 2.6 pro FE tým platí pro roli `frontend` a frontendové úkoly. Role `backend`, `database` a `devops` smějí pracovat ve svých oblastech pouze v rozsahu uživatelského zadání; jejich existence není povolením k nesouvisejícím změnám.
+- Specialisté předávají změny, výsledky ověření a podklady pro dokumentaci hlavnímu agentovi. README, rozhodnutí, changelog a případné git operace spravuje hlavní agent; zákaz samostatného push zůstává beze změny.
+- `reviewer` soubory neupravuje. Jde o instrukci role, nikoli o samostatný read-only sandbox; oprávnění agenti dědí z hlavní relace.
+- Souběžně mohou běžet nejvýše čtyři podřízení agenti podle `.codex/config.toml`; pokud prostředí poskytuje nižší limit, respektuj jej. Model a míru uvažování dědí z hlavního agenta.
+- Před delegováním rozděl i ověřování: specialisté provedou cílené kontroly své části, hlavní agent jednou provede společné ověření po integraci. Nespouštějte souběžně stejný build, celou testovací sadu ani regeneraci OpenAPI nad stejnými výstupy.
+
+### Podmínky dokončení úkolu
+- Před změnou určete konkrétní očekávané chování, rozsah a způsob ověření. Nejasnosti, které neblokují práci, řeš uvedeným rozumným předpokladem; neprováděj nesouvisející refaktoring.
+- Postup diagnostiky a ověření je v README, sekce 5.9. Použij `doctor.sh` / `doctor.ps1`, pokud selhává prostředí. Skripty přijímají explicitní cestu k instalaci .NET; nepřepisuj globální PATH ani neinstaluj závislosti bez potřeby daného úkolu.
+- Po změně API, DB, infrastruktury nebo více vrstev spusť společné `verify.sh` / `verify.ps1`. Ověření nesmí přegenerovávat OpenAPI: při změně kontraktu jej nejprve vygeneruj samostatně a následně ověř jeho aktuálnost.
+- U omezené frontendové změny proveď build frontendu a ověř změněný uživatelský scénář v prohlížeči, pokud je dostupný. U čisté dokumentace stačí kontrola obsahu, odkazů a diffu; celou testovací sadu bez důvodu neopakuj.
+- Testy doplň tam, kde ověřují změněné chování nebo regresi; nepiš testy kopírující implementaci. Rozlišuj kontrolu s falešnou odpovědí externí služby od živého ověření skutečné integrace.
+- Hlavní agent zkontroluje výsledný diff, odstraní vlastní dočasné pomocné změny a aktualizuje dotčené části README včetně rozhodnutí a changelogu. U významné změny využije nezávislou kontrolu role `reviewer` a vyřeší relevantní nálezy.
+- Úkol neoznačuj za ověřený, pokud kontrola selhala, byla přeskočena nebo ji blokovalo prostředí. Závěrečný report stručně uvádí změnu, skutečně provedená ověření a zbývající omezení; nikdy nevypisuj tajné hodnoty z `.env`, konfigurace či logů.
 
 ```mermaid
 flowchart TD
