@@ -38,13 +38,41 @@ jobs:
         timeout-minutes: 8
         run: dotnet build tools/Trasy.OsmImport --configuration Release --nologo
       - name: Download Czech OpenStreetMap extract
-        timeout-minutes: 8
+        timeout-minutes: 10
+        shell: bash
         run: |
-          curl --fail --silent --show-error --location \
-            --retry 3 --retry-all-errors --retry-delay 10 --retry-max-time 360 \
-            --connect-timeout 15 --max-time 120 \
-            --output "$RUNNER_TEMP/czech-republic-latest.osm.pbf" \
-            https://download.geofabrik.de/europe/czech-republic/czech-republic-latest.osm.pbf
+          set -eu
+          # Resolve latest once so a new daily extract cannot change the file between attempts.
+          extract=$(curl --fail --silent --show-error --location --head \
+            --connect-timeout 5 --max-time 10 --retry 2 --retry-all-errors \
+            --output /dev/null --write-out '%{url_effective} %header{content-length}' \
+            https://download.geofabrik.de/europe/czech-republic/czech-republic-latest.osm.pbf)
+          read -r url expected_bytes <<< "$extract"
+          if [[ ! "$url" =~ ^https://download\.geofabrik\.de/europe/czech-republic/czech-republic-[0-9]{6}\.osm\.pbf$ ||
+                ! "$expected_bytes" =~ ^[1-9][0-9]*$ ]]; then
+            echo 'Geofabrik did not provide a dated extract with a known size.'
+            exit 1
+          fi
+
+          output="$RUNNER_TEMP/czech-republic-latest.osm.pbf"
+          partial="$output.part"
+          for attempt in 1 2 3 4; do
+            if curl --fail --silent --show-error --connect-timeout 15 --max-time 130 \
+              --continue-at - --output "$partial" "$url"; then
+              if [[ $(wc -c < "$partial") -ne "$expected_bytes" ]]; then
+                echo 'Downloaded extract size does not match Geofabrik metadata.'
+                exit 1
+              fi
+              mv "$partial" "$output"
+              exit 0
+            fi
+            if [[ "$attempt" -lt 4 ]]; then
+              echo "Download attempt $attempt failed. Retrying in 5 seconds."
+              sleep 5
+            fi
+          done
+          echo 'Download did not complete after four attempts. POI import was not started.'
+          exit 1
       - name: Import POIs without applying migrations
         timeout-minutes: 15
         env:

@@ -268,7 +268,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
-- Ruční import POI stahuje extrakt z přímé adresy Geofabriku a opakuje i stahování ukončené chybou připojení.
+- Ruční import POI po přerušení navazuje na staženou část stejné datované verze extraktu Geofabrik. Před importem ověřuje velikost souboru.
 
 - Ruční workflow importuje POI do Supabase ze současného extraktu ČR. Sdílí zámek s nasazením, zachovává existující POI a neaplikuje migrace.
 
