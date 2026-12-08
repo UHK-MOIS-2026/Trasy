@@ -8,14 +8,24 @@ Trasy pomáhají turistům naplánovat pěší výlet, když znají start a pož
 
 Například při plánování osmikilometrového výletu z Hradce Králové může turista porovnat délku a čas několika okruhů, vybrat variantu s vyhlídkou a nechat trasu přepočítat přes tuto zastávku. Po zveřejnění najdou výlet i ostatní turisté hledající v okolí stejného startu.
 
+<!-- mermaid-checked: no \n, no em-dash/en-dash, no {} in labels, subgraphs are id["label"], arrows are -->|"label"|, all subgraphs closed by end, ids unique -->
 ```mermaid
 flowchart LR
-    guest[Turista bez účtu] -->|Plánuje výlet a prohlíží veřejné trasy| app[Trasy]
-    user[Přihlášený turista] -->|Navíc ukládá, sdílí a hodnotí trasy| app
-    app -->|Vyhledání startu| geo[Nominatim]
-    app -->|Výpočet pěších okruhů| routing[openrouteservice]
-    app -->|Mapový podklad a zajímavá místa| osm[OpenStreetMap]
-    app -->|Zpracování českého zadání| ai[Ollama nebo Groq]
+    guest["Turista bez účtu"] -->|"plánuje a hledá veřejné trasy"| web["Výletník"]
+    user["Přihlášený turista"] -->|"ukládá, sdílí a hodnotí"| web
+    web -->|"požadavky REST API"| api["Backend API"]
+    web -->|"mapové dlaždice"| osmTiles["Dlaždice OpenStreetMap"]
+    api -->|"čte a ukládá data"| services["Aplikační logika"]
+    services -->|"uživatelé, trasy a POI"| db[("PostgreSQL a PostGIS")]
+    api -->|"vyhledání startu"| geo["Nominatim"]
+    services -->|"reálné trasy a přepočet"| routing["openrouteservice"]
+    services -->|"náhradní návrhy bez ORS"| fallback["Syntetický generátor"]
+    osmData["Data OSM z Geofabriku"] -->|"zdroj POI"| importer["Import POI"]
+    importer -->|"ukládá vybraná místa"| db
+    api -->|"české zadání"| ai["Ollama nebo Groq"]
+    ai -->|"návrh volání nástroje"| api
+    api -->|"ověřené volání"| mcp["MCP nástroje"]
+    mcp -->|"používají stejné funkce"| services
 ```
 
 ### UC model
