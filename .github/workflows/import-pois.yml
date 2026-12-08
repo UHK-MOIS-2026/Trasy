@@ -40,10 +40,11 @@ jobs:
       - name: Download Czech OpenStreetMap extract
         timeout-minutes: 8
         run: |
-          curl --fail --silent --show-error --location --retry 2 --retry-max-time 360 \
+          curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 10 --retry-max-time 360 \
             --connect-timeout 15 --max-time 120 \
             --output "$RUNNER_TEMP/czech-republic-latest.osm.pbf" \
-            https://download.geofabrik.de/europe/czech-republic-latest.osm.pbf
+            https://download.geofabrik.de/europe/czech-republic/czech-republic-latest.osm.pbf
       - name: Import POIs without applying migrations
         timeout-minutes: 15
         env:

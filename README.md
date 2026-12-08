@@ -268,6 +268,8 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- Ruční import POI stahuje extrakt z přímé adresy Geofabriku a opakuje i stahování ukončené chybou připojení.
+
 - Ruční workflow importuje POI do Supabase ze současného extraktu ČR. Sdílí zámek s nasazením, zachovává existující POI a neaplikuje migrace.
 
 - **2026-12-08 – kontrola požadavků a kritérií MOIS:** doplněno manažerské shrnutí, aktuální Big Picture, sedm vizuálních případů užití a zdůvodnění architektury. Seznam a detail tras chrání přihlašovací e-mail autora (ADR-041), Leaflet zobrazuje názvy POI jako text a generování vrací validační chybu pro `null` v seznamu preferencí. Odstraněn prázdný soubor historie editoru ze statických podkladů. `verify.sh` prošlo bez varování se 220 testy včetně OpenAPI; prošly i 4 testy proxy a 3 testy diagnostiky migrací.
