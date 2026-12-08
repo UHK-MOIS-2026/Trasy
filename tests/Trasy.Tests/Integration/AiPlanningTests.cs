@@ -72,6 +72,40 @@ public sealed class AiPlanningTests
         Assert.Single(factory.Ollama.Requests);
     }
 
+    [Theory]
+    [InlineData(false, "17 km okruh", AiPlanStatus.Ready)]
+    [InlineData(true, "17 km okruh", AiPlanStatus.Ready)]
+    [InlineData(true, "17 km na kole", AiPlanStatus.NeedsClarification)]
+    [InlineData(true, "okruh", AiPlanStatus.NeedsClarification)]
+    public async Task MapStart_ModelAsksForStart_OnlyCompleteSimpleLoopCanProceed(
+        bool groq, string prompt, AiPlanStatus expected)
+    {
+        var message = new { content = "Odkud má okruh startovat?" };
+        var body = groq
+            ? JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "stop", message } } })
+            : JsonSerializer.Serialize(new { message });
+        await using var factory = new AiFactory(body, groq: groq);
+        var request = Request(prompt);
+
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/ai/plan", request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var plan = await response.Content.ReadFromJsonAsync<AiPlanResponse>(AiJson.Options);
+        Assert.Equal(expected, plan!.Status);
+        Assert.Empty(factory.Geocoding.Queries);
+        if (expected == AiPlanStatus.Ready)
+        {
+            Assert.Equal(request.Start, plan.Parameters!.Start);
+            Assert.Equal(17, plan.Parameters.DistanceKm);
+            Assert.Equal(request.Alternatives, plan.Candidates.Count);
+        }
+        else
+        {
+            Assert.Empty(plan.Candidates);
+            Assert.Equal(0, factory.Pois.Calls);
+        }
+    }
+
     [Fact]
     public async Task CzechDistanceWrittenInWords_IsUnderstoodByModel_NotBlockedByRegex()
     {

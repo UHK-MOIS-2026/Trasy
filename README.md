@@ -268,11 +268,17 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 
 ### Záznamy o postupu (Changelog)
 
+- AI plánování se startem z mapy nabízí volbu Moje poloha. U jednoduchého zadání typu „17 km okruh“ může backend při zbytečné žádosti modelu o upřesnění použít zadanou délku a bod z mapy.
+
+- Ruční import POI po přerušení navazuje na staženou část stejné datované verze extraktu Geofabrik. Před importem ověřuje velikost souboru.
+
 - Ruční workflow importuje POI do Supabase ze současného extraktu ČR. Sdílí zámek s nasazením, zachovává existující POI a neaplikuje migrace.
 
 - **2026-12-08 – kontrola požadavků a kritérií MOIS:** doplněno manažerské shrnutí, aktuální Big Picture, sedm vizuálních případů užití a zdůvodnění architektury. Seznam a detail tras chrání přihlašovací e-mail autora (ADR-041), Leaflet zobrazuje názvy POI jako text a generování vrací validační chybu pro `null` v seznamu preferencí. Odstraněn prázdný soubor historie editoru ze statických podkladů. `verify.sh` prošlo bez varování se 220 testy včetně OpenAPI; prošly i 4 testy proxy a 3 testy diagnostiky migrací.
   - Živě ověřeno vyhledání Hradce Králové přes Nominatim, pěší okruh přes ORS a Ollama (`qwen3:8b`) s vlastním MCP. Úplné české zadání vrátilo dva návrhy, navazující příkaz vybral druhý a zadání bez délky vyžádalo upřesnění. Veřejný `/health` vrátil `Healthy`.
   - V Chrome nad dočasným PostGIS prošlo ruční plánování, přepočet zastávky, registrace s návratem k trase, uložení, zveřejnění, komunitní hledání, oblíbené a hodnocení. Leaflet zachoval doslovný popisek POI a API vrátilo `400` s chybou `preferences` pro neplatnou položku.
+
+- **2026-12-08 – výstupní dokumentace:** Big Picture v `docs/vystupni-dokumentace.md` nyní zobrazuje databázi, samostatný tok mapových dlaždic a importu POI z OSM, napojení AI/MCP a volitelný routing přes openrouteservice nebo syntetický generátor. Pro název aplikace v diagramu je použito „Výletník“. Jde o zpřesnění dokumentace, nikoli změnu architektury.
 
 - **2026-12-02 – kratší varianta trasy, politika hesel (ADR-039, ADR-040):**
   - `OpenRouteServiceRouteGenerator`: při ≥ 2 alternativách hledá poslední z nich okruh 75–100 % požadované délky (cíl 90 %), ostatní jsou jako dříve. První verze s jedním okruhem a korekcí podle jeho překročení v Adršpachu přestřelila na 4,6 km pro 10 km; finální verze zkouší více tvarů, opravuje mediánem a při neúspěchu nikdy nevrátí výrazně kratší okruh. Varianta se 3 okruhy na kolo narazila v rychlém testu na limit ORS (429 → 503), proto kola 1–2–2.
