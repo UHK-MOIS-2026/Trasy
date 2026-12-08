@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Trasy.Api.Infrastructure.Persistence;
 using Trasy.Api.Modules.Community;
+using Trasy.Api.Modules.Identity;
 using Trasy.Api.Modules.RoutePlanning;
 using Trasy.Api.Shared;
 using static System.FormattableString;
@@ -48,6 +49,29 @@ public class RoutesApiTests(ApiFactory factory)
             Assert.True(r.DistanceMeters <= 15_000);
         });
         Assert.Empty(farAway);
+    }
+
+    [Fact]
+    public async Task PublicAuthorName_UsesOnlyTheOptionalDisplayName()
+    {
+        using var author = await factory.RegisterAndLoginAsync();
+        using var anonymous = factory.CreateClient();
+        var saved = await SaveSimpleRouteAsync(author, true);
+        var search = Invariant($"/api/routes/public?lat={Hk.Lat}&lon={Hk.Lon}&sort=Newest");
+
+        async Task AssertPublicAuthorNameAsync(string expected)
+        {
+            var detail = await anonymous.GetAsync($"/api/routes/{saved.Id}").ReadAsync<RouteDetailDto>();
+            var routes = await anonymous.GetAsync(search).ReadAsync<List<RouteSummaryDto>>();
+            Assert.Equal(expected, detail.OwnerName);
+            Assert.Equal(expected, Assert.Single(routes, route => route.Id == saved.Id).OwnerName);
+        }
+
+        await AssertPublicAuthorNameAsync("Uživatel");
+
+        using var response = await author.PutAsJsonAsync("/api/users/me", new UpdateProfileRequest("Turista"));
+        response.EnsureSuccessStatusCode();
+        await AssertPublicAuthorNameAsync("Turista");
     }
 
     [Fact]

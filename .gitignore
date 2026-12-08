@@ -5,6 +5,7 @@
 .vscode/
 .idea/
 *.swp
+.Rhistory
 
 # Python
 __pycache__/

@@ -66,7 +66,7 @@ public sealed class RouteService(AppDbContext db, IPoiProvider poiProvider)
             .Select(r => new
             {
                 Route = r,
-                OwnerName = r.Owner.DisplayName ?? r.Owner.UserName ?? "",
+                OwnerName = r.Owner.DisplayName ?? RouteQueries.DefaultOwnerName,
                 AverageRating = r.Ratings.Average(x => (double?)x.Value),
                 RatingCount = r.Ratings.Count,
                 IsFavorite = r.Favorites.Any(f => f.UserId == viewerId),

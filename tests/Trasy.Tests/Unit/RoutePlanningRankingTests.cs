@@ -48,6 +48,17 @@ public class RoutePlanningRankingTests
     }
 
     [Fact]
+    public async Task NullPreference_IsReportedAsInvalidInput()
+    {
+        var service = new RoutePlanningService(new FixedGenerator([]), new FixedPois(new()));
+        var request = Request() with { Preferences = [PoiCategory.Nature, null!] };
+
+        var error = await Assert.ThrowsAsync<DomainValidationException>(() => service.GenerateAsync(request, default));
+
+        Assert.Contains("preferences", error.Errors.Keys);
+    }
+
+    [Fact]
     public async Task InvalidGeneratedDistance_IsReportedAsProviderFailure()
     {
         var route = Route(15.8) with { DistanceMeters = 0 };

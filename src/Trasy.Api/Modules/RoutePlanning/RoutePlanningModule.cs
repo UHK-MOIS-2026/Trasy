@@ -41,7 +41,9 @@ public sealed class RoutePlanningService(IRouteGenerator generator, IPoiProvider
             errors.Add("distanceKm", $"Délka okruhu musí být od {MinDistanceKm} do {MaxDistanceKm} km.");
         if (request.Alternatives is < 1 or > MaxAlternatives)
             errors.Add("alternatives", $"Počet návrhů musí být od 1 do {MaxAlternatives}.");
-        var preferences = (request.Preferences ?? []).Select(p => p.Trim().ToLowerInvariant()).Distinct().ToList();
+        if (request.Preferences?.Any(p => p is null) == true)
+            errors.Add("preferences", "Preference musí obsahovat pouze podporované kategorie POI.");
+        var preferences = (request.Preferences ?? []).OfType<string>().Select(p => p.Trim().ToLowerInvariant()).Distinct().ToList();
         foreach (var unknown in preferences.Where(p => !PoiCategory.All.Contains(p)))
             errors.Add("preferences", $"Neznámá preference '{unknown}'. Povolené: {string.Join(", ", PoiCategory.All)}.");
         errors.ThrowIfAny();

@@ -36,11 +36,13 @@ export function render(el, scene, poisClickable = false) {
 
     for (const p of scene.pois) {
         const clickable = poisClickable && p.id;
+        const tooltip = document.createElement('span');
+        tooltip.textContent = clickable ? `${p.label} · kliknutím ${p.chosen ? 'odeberete' : 'vyberete'}` : p.label;
         // Clickable dots are slightly larger so they are easier to hit.
         const marker = L.circleMarker([p.lat, p.lon], {
             radius: p.chosen ? (clickable ? 8 : 7) : (clickable ? 6 : 5), color: '#1f5c3f', weight: 2,
             fillColor: p.chosen ? '#1f5c3f' : '#fff', fillOpacity: 1, bubblingMouseEvents: false
-        }).bindTooltip(clickable ? `${p.label} · kliknutím ${p.chosen ? 'odeberete' : 'vyberete'}` : p.label);
+        }).bindTooltip(tooltip);
         if (clickable) marker.on('click', () => dotnet.invokeMethodAsync('PoiClicked', p.id));
         marker.addTo(layer);
     }

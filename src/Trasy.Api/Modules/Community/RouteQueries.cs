@@ -21,6 +21,8 @@ internal sealed class RouteRow
 
 internal static class RouteQueries
 {
+    public const string DefaultOwnerName = "Uživatel";
+
     public static IQueryable<SavedRoute> VisibleTo(this IQueryable<SavedRoute> routes, Guid? viewerId) =>
         routes.Where(r => r.IsPublic || r.OwnerId == viewerId);
 
@@ -33,7 +35,7 @@ internal static class RouteQueries
             DistanceMeters = r.DistanceMeters,
             DurationSeconds = r.DurationSeconds,
             IsPublic = r.IsPublic,
-            OwnerName = r.Owner.DisplayName ?? r.Owner.UserName ?? "",
+            OwnerName = r.Owner.DisplayName ?? DefaultOwnerName,
             Start = r.StartLocation,
             AverageRating = r.Ratings.Average(x => (double?)x.Value),
             RatingCount = r.Ratings.Count,

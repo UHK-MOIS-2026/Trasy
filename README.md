@@ -1,5 +1,7 @@
 # Trasy (MOIS - UHK)
 
+Trasy pomáhají turistům naplánovat pěší výlet, když znají místo startu a vzdálenost, kterou chtějí ujít, ale nemají vybraný cíl. Aplikace porovná okruhy podle délky a zajímavých míst v okolí. Turista si může vybrat zastávky, uložit výlet a sdílet jej s dalšími lidmi. Aplikaci lze ovládat formulářem nebo česky formulovaným požadavkem. Očekávaným přínosem je kratší příprava výletu a snazší objevování míst.
+
 > **Jediný zdroj pravdy (Single Source of Truth - SSOT)**  
 > Tento dokument představuje kompletní technickou dokumentaci, zadání a historii rozhodnutí projektu Trasy. Veškeré změny v kódu, architektuře nebo postupu musí být reflektovány v tomto souboru před každým commitem.
 
@@ -33,12 +35,40 @@
 | Backend / DB | Martin Rohr |
 | Frontend (Blazor WASM + Leaflet), Docker, AI/MCP | *(doplní tým)* |
 
+### 1.1 Big Picture
+
+```mermaid
+flowchart LR
+    guest[Turista bez účtu] -->|Naplánuje výlet nebo prohlédne veřejné trasy| app[Trasy]
+    member[Přihlášený turista] -->|Navíc ukládá, sdílí, hodnotí a přidává oblíbené| app
+    app -->|Vyhledání startu| geo[Nominatim]
+    app -->|Výpočet pěších okruhů a zastávek| routing[openrouteservice]
+    app -->|Mapový podklad a zdroj zajímavých míst| osm[OpenStreetMap]
+    app -->|Interpretace českého zadání a výběr nástrojů| model[Ollama nebo Groq]
+```
+
+### 1.2 Model případů užití
+
+Turista bez účtu může plánovat a číst veřejný obsah. Přihlášený turista má navíc přístup ke svým trasám a oblíbeným. Vlastník je role přihlášeného turisty vůči konkrétní trase. AI může volat nástroje jen v rozsahu oprávnění uživatele a aktuálního kontextu.
+
+| Případ užití | Aktér a předpoklad | Průběh a výsledek | Alternativa |
+|---|---|---|---|
+| UC1 – Ručně naplánovat výlet (`/`, `/navrhy`) | Turista | Vybere start, délku a případně preference. Dostane seřazené varianty s délkou, časem a POI. | Při neplatném vstupu upraví zadání. |
+| UC2 – Vybrat okruh a zastávky (`/navrhy`, `/zastavky`, `/mapa`) | Turista s návrhy, pro přepočet je nutný openrouteservice | Porovná varianty, vybere jednu a může přepočítat okruh přes zvolená POI. Výsledek vidí v mapě. | Při chybě přepočtu může zrušit výběr zastávek a zobrazit původní okruh. |
+| UC3 – Vytvořit účet a přihlásit se (`/registrace`, `/prihlaseni`) | Turista bez účtu | Zadá e-mail a heslo. Po úspěchu může pokračovat k původní akci, například k uložení trasy. | Při chybě vidí zprávu a může zadání opravit. |
+| UC4 – Uložit a spravovat trasu (`/mapa`, `/ulozene`, `/trasy/{id}`) | Přihlášený turista s vybraným okruhem | Pojmenuje trasu a uloží ji. Jako vlastník může upravit údaje a viditelnost nebo potvrdit smazání. | Soukromou trasu ostatní uživatelé neuvidí. |
+| UC5 – Najít a prohlédnout veřejnou trasu (`/komunita`, `/trasy/{id}`) | Turista | Určí oblast a volitelné filtry. Ze seznamu otevře detail s mapou, POI a hodnocením. | Při prázdném výsledku změní oblast nebo filtry. |
+| UC6 – Přidat trasu do oblíbených a ohodnotit ji (`/trasy/{id}`, `/oblibene`) | Přihlášený turista na cizí veřejné trase | Přidá trasu do oblíbených nebo ji ohodnotí 1–5. Může obě akce změnit nebo zrušit. | Po zneveřejnění se trasa ostatním v oblíbených nezobrazí. |
+| UC7 – Naplánovat a ovládat výlet pomocí AI (`/`, `/navrhy`, `/mapa`, `/komunita`, `/trasy/{id}`) | Turista s dostupným AI poskytovatelem | Popíše výlet česky. AI spustí plánování přes vlastní MCP. Příkazem může například vybrat variantu, najít veřejné trasy v okolí nebo po přihlášení uložit aktuální trasu. | Nejednoznačné zadání vyžaduje upřesnění, smazání potvrzení. |
+
 ---
 
 ## 2. Technická dokumentace
 
 ### 2.1 Architektura systému
 Modulární monolit – jeden projekt `Trasy.Api`, moduly jsou složky `Modules/*` a každý se registruje vlastní dvojicí `Add*Module()` / `Map*Endpoints()` (viz ADR-006).
+
+Jeden proces umožňuje REST a MCP sdílet stejné aplikační služby a provozovat backend jako jeden celek. Moduly oddělují odpovědnosti na úrovni kódu. Sdílený `AppDbContext` zajišťuje společné schéma, vztahy a transakce. Izolace modulů je organizační a neověřuje se na úrovni sestavení. ASP.NET Core poskytuje Identity a HTTP API v jednom stacku, PostGIS provádí metrické prostorové dotazy nad trasami a POI a Blazor WebAssembly s Leafletem řeší navigaci v SPA a interaktivní mapu. Provozní varianty popisují [sekce 5.10](#510-produkční-stack-jedním-příkazem) a [návod k cloudovému nasazení](DEPLOYMENT.md).
 
 ```text
 src/Trasy.Api/
@@ -108,7 +138,7 @@ Chyby externích služeb: nedostupný start (ORS kód 2010) → `400`; rate limi
 | POI | OSM extrakt ČR (Geofabrik) → vlastní importér (OsmSharp) → PostGIS | ✅ |
 | Geocoding | Nominatim za `IGeocodingProvider`, výběr bodu v mapě a geolokace prohlížeče | ✅ |
 | Frontend | Blazor WebAssembly + **Leaflet** (OSM rastrové dlaždice) | ✅ plánování, účty, detail/správa tras a komunitní obrazovky |
-| AI | Ollama (`qwen3:8b`), tool calling + MCP server (C# MCP SDK) | ✅ textové plánování, navazující příkazy, autorizované ukládání a správa přes MCP |
+| AI | Ollama (`qwen3:8b`) nebo Groq, tool calling + MCP server (C# MCP SDK) | ✅ textové plánování, navazující příkazy, autorizované ukládání a správa přes MCP |
 | Kontejnerizace API | Docker / Docker Compose (`src/Trasy.Api/Dockerfile`, služba `api`) | ✅ produkční Compose včetně frontendu; veřejná doména/TLS se nastavuje při nasazení |
 
 - **Verzování**: Git (s pre-commit hookem pro kontrolu dokumentace), git záznamy anglicky (ADR-004)
@@ -126,7 +156,7 @@ Všechny prostorové sloupce jsou `geography(…, 4326)` → vzdálenosti v metr
 | `favorites` | PK `(user_id, route_id)`, `created_at` | M:N User–Route |
 | `ratings` | PK `(user_id, route_id)`, `value`, `created_at`, `updated_at` | PK = `UNIQUE(UserId, RouteId)`; `CHECK value BETWEEN 1 AND 5` |
 
-**Business pravidla**: soukromá trasa je viditelná jen vlastníkovi (ostatním `404`); upravit/smazat smí jen vlastník (`403`); hodnotit lze jen veřejnou cizí trasu (opakované hodnocení = změna); oblíbené jsou idempotentní a trasa zneveřejněná vlastníkem z cizích oblíbených zmizí.
+**Business pravidla**: soukromá trasa je viditelná jen vlastníkovi (ostatním `404`); upravit/smazat smí jen vlastník (`403`); hodnotit lze jen veřejnou cizí trasu (opakované hodnocení = změna); oblíbené jsou idempotentní a trasa zneveřejněná vlastníkem z cizích oblíbených zmizí. Jméno autora v seznamu a detailu je zobrazované jméno z profilu nebo výchozí „Uživatel“ (ADR-041).
 
 ### 2.4 REST API
 | Metoda a cesta | Auth | Popis |
@@ -215,6 +245,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 | **ADR-038** | 2026-11-25 | Uživatelské rozhraní pouze česky, včetně zpráv z backendu | Frontend zobrazuje chybové a validační zprávy API (ASP.NET Identity, validace, externí služby, titulky ProblemDetails) beze změny; anglické texty se tak dostávaly do UI. Lokalizační infrastruktura (resx, `IStringLocalizer`) zatím není potřeba, protože jiný jazyk se nepodporuje. | Texty pro uživatele jsou česky přímo v kódu: `CzechIdentityErrorDescriber`, `ProblemTitles` (titulky podle stavového kódu včetně odpovědí generovaných frameworkem) a zprávy služeb. Anglicky zůstávají texty pro vývojáře a model: konfigurační chyby, logy, popisy nástrojů MCP pro LLM. Detail chyb externích služeb se loguje, uživatel dostane českou zprávu se stavovým kódem. Při přidání dalšího jazyka nahradit texty lokalizací. |
 | **ADR-039** | 2026-12-02 | Politika hesel zůstává výchozí z ASP.NET Identity: min. 6 znaků, velké a malé písmeno, číslice a speciální znak | Odpovídá kódu i nápovědě registrace; zmínky o min. 10 znacích (changelog 2026-11-15, ADR-021) kód nikdy neimplementoval. | Žádná změna kódu. Případné zpřísnění = `IdentityOptions.Password` + texty v registraci a README 6.4. |
 | **ADR-040** | 2026-12-02 | Při ≥ 2 alternativách nabídne plánovač jednu kratší variantu (75–100 % požadované délky), ostatní zůstávají na plné délce | ORS `round_trip` délku jen přibližuje a v kopcovitém terénu ji výrazně překračuje (o 30–80 %); uživatel tak neměl na výběr kratší okruh. | Poslední alternativa cílí na 90 %. ORS mění tvar okruhu s požadovanou délkou, proto se hledá v kolech o 1, 2 a 2 požadavcích (různé `seed`) a každé další kolo opraví délku mediánem dosavadního překročení. Když se nic netrefí, použije se okruh nejbližší požadované délce (nikdy výrazně kratší). Náklad: 3 ORS požadavky na rovině, nejvýše 7 v kopcích (free tier 40/min). Synthetic generator beze změny. |
+| **ADR-041** | 2026-12-08 | Identita autora v komunitě vychází ze zobrazovaného jména | Přihlašovací identita obsahuje e-mail a registrace nevyžaduje zobrazované jméno. | Seznamy i detail používají uložené `DisplayName` nebo „Uživatel“. Pravidlo platí i pro stávající účty bez změny jejich dat. |
 
 ---
 
@@ -225,7 +256,7 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 - [x] **Milník 1**: Definice přesného zadání a specifikace technologií (první konzultace).
 - [x] **Milník 2**: Návrh datových struktur a základního API/jádra pro trasy – *backend demo* (DB model, migrace, seed, komunitní API, generování se stubem).
 - [ ] **Milník 3**: Implementace algoritmů a optimalizačních metod – ✅ reálný routing (openrouteservice), ✅ POI z OSM (celá ČR), ✅ geocoding, ✅ hustota/rozmanitost rankingu, ⏳ vyhodnocení vah nad reprezentativními daty.
-- [ ] **Milník 4**: Frontend (Blazor + Leaflet), AI/MCP, ✅ Docker pro backend, CI workflow připravené, ⏳ první běh na GitHubu.
+- [ ] **Milník 4**: Frontend (Blazor + Leaflet), AI/MCP, Docker a workflow jsou implementované. Veřejný `/health` vrátil `Healthy`. Zbývá projít prezentační scénář na cílovém nasazení.
 - [ ] **Milník 5**: Testování, vizualizace a vyhodnocení.
 
 ### Další kroky (backend / DB)
@@ -236,6 +267,10 @@ Tato sekce eviduje všechna klíčová architektonická, návrhová a procesní 
 5. Produkční Compose a základ zabezpečení jsou připravené (5.10, ADR-034). Pro veřejný provoz nastavit doménu/TLS, provozní zálohy a podle potřeb e-mailové ověřování; ověřit skutečný cílový server.
 
 ### Záznamy o postupu (Changelog)
+
+- **2026-12-08 – kontrola požadavků a kritérií MOIS:** doplněno manažerské shrnutí, aktuální Big Picture, sedm vizuálních případů užití a zdůvodnění architektury. Seznam a detail tras chrání přihlašovací e-mail autora (ADR-041), Leaflet zobrazuje názvy POI jako text a generování vrací validační chybu pro `null` v seznamu preferencí. Odstraněn prázdný soubor historie editoru ze statických podkladů. `verify.sh` prošlo bez varování se 220 testy včetně OpenAPI; prošly i 4 testy proxy a 3 testy diagnostiky migrací.
+  - Živě ověřeno vyhledání Hradce Králové přes Nominatim, pěší okruh přes ORS a Ollama (`qwen3:8b`) s vlastním MCP. Úplné české zadání vrátilo dva návrhy, navazující příkaz vybral druhý a zadání bez délky vyžádalo upřesnění. Veřejný `/health` vrátil `Healthy`.
+  - V Chrome nad dočasným PostGIS prošlo ruční plánování, přepočet zastávky, registrace s návratem k trase, uložení, zveřejnění, komunitní hledání, oblíbené a hodnocení. Leaflet zachoval doslovný popisek POI a API vrátilo `400` s chybou `preferences` pro neplatnou položku.
 
 - **2026-12-02 – kratší varianta trasy, politika hesel (ADR-039, ADR-040):**
   - `OpenRouteServiceRouteGenerator`: při ≥ 2 alternativách hledá poslední z nich okruh 75–100 % požadované délky (cíl 90 %), ostatní jsou jako dříve. První verze s jedním okruhem a korekcí podle jeho překročení v Adršpachu přestřelila na 4,6 km pro 10 km; finální verze zkouší více tvarů, opravuje mediánem a při neúspěchu nikdy nevrátí výrazně kratší okruh. Varianta se 3 okruhy na kolo narazila v rychlém testu na limit ORS (429 → 503), proto kola 1–2–2.
@@ -810,9 +845,9 @@ Stav přihlášení v Blazoru: vlastní `AuthenticationStateProvider`, který vo
 ### 6.7 Chyby
 Všechny chyby mají formát ProblemDetails: `{ "status", "title", "detail" }`, validační `400` navíc `"errors": { "pole": ["zpráva"] }` – zobrazte zprávy u příslušných polí. `401` = přihlásit se, `403` = nepatří vám, `404` = neexistuje nebo je soukromá, `502`/`503` = problém s routing službou (zkusit později).
 
-### 6.8 Co zatím neexistuje
+### 6.8 Stav funkcí a omezení
 - Vyhledání adresy/místa, kliknutí do mapy i aktuální poloha jsou dostupné v zadání výletu. AI umí určit start z názvu v promptu přes serverový geocoding.
-- Detail a správa uložených tras, komunitní přehled, oblíbené a hodnocení jsou napojené na REST API; nové scénáře nebyly na přání uživatele ověřeny v GUI.
+- Detail, uložení a zveřejnění tras, komunitní hledání, oblíbené a hodnocení byly ověřeny v Chrome nad místním API a dočasným PostGIS.
 - AI podporuje navazující výběr, ukládání, komunitní operace a správu aktuální trasy (5.8); obecný vícetahový chat s pamětí starších plánů a změna parametrů generování navazující větou nejsou implementované.
 - Ranking již zohledňuje hustotu a pokrytí kategorií; zbývá vyhodnotit nastavené váhy na reprezentativní sadě skutečných tras.
 
